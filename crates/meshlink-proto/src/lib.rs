@@ -1,0 +1,432 @@
+//! Wire types for `meshlink/1`.
+//!
+//! Control traffic is JSON over WebSocket. Pointer motion is a fixed 20-byte
+//! binary packet over UDP. This crate owns both encodings and the constants
+//! that describe the service.
+
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL_VERSION: u16 = 1;
+pub const SERVICE_TYPE: &str = "_meshlink._tcp.local.";
+pub const CONTROL_PORT: u16 = 47800;
+pub const DATA_PORT: u16 = 47801;
+pub const MAX_CONTROL_FRAME: usize = 1024 * 1024;
+pub const INPUT_MAGIC: u16 = 0x4D4C;
+pub const INPUT_HEADER_LEN: usize = 20;
+
+/// Meters that must match before a decoded visual code is trusted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceTxt {
+    pub version: u16,
+    pub device_id: String,
+    pub name: String,
+    pub capabilities: u32,
+}
+
+impl ServiceTxt {
+    /// Build a TXT record payload.
+    #[must_use]
+    pub fn pairs(&self) -> Vec<(String, String)> {
+        vec![
+            ("v".into(), self.version.to_string()),
+            ("id".into(), self.device_id.clone()),
+            ("n".into(), self.name.clone()),
+            ("caps".into(), format!("{:x}", self.capabilities)),
+        ]
+    }
+
+    /// Parse TXT pairs. Unknown keys are ignored.
+    #[must_use]
+    pub fn from_pairs<'a, I>(pairs: I) -> Option<Self>
+    where
+        I: IntoIterator<Item = (&'a str, &'a str)>,
+    {
+        let mut version = None;
+        let mut device_id = None;
+        let mut name = None;
+        let mut capabilities = 0;
+        for (key, value) in pairs {
+            match key {
+                "v" => version = value.parse().ok(),
+                "id" => device_id = Some(value.to_owned()),
+                "n" => name = Some(value.to_owned()),
+                "caps" => capabilities = u32::from_str_radix(value, 16).unwrap_or(0),
+                _ => {}
+            }
+        }
+        Some(Self {
+            version: version?,
+            device_id: device_id?,
+            name: name?,
+            capabilities,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum ControlMessage {
+    Hello(Hello),
+    HelloOk(HelloOk),
+    PairBegin(PairBegin),
+    PairProof(PairProof),
+    PairCommit(PairCommit),
+    AuthChallenge(AuthChallenge),
+    AuthResponse(AuthResponse),
+    LeaseRequest(LeaseRequest),
+    LeaseGrant(LeaseGrant),
+    LeaseRelease(LeaseRelease),
+    DisplayList(DisplayList),
+    Key(KeyEvent),
+    Button(ButtonEvent),
+    Scroll(ScrollEvent),
+    Text(TextEvent),
+    ClipboardOffer(ClipboardOffer),
+    ClipboardData(ClipboardData),
+    FileOffer(FileOffer),
+    FileAccept(FileAccept),
+    FileChunk(FileChunk),
+    FileDone(FileDone),
+    Ping(Ping),
+    Pong(Pong),
+    Error(ErrorMsg),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub proto: u16,
+    pub device_id: String,
+    pub name: String,
+    pub capabilities: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HelloOk {
+    pub proto: u16,
+    pub device_id: String,
+    pub name: String,
+    pub capabilities: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairBegin {
+    pub device_id: String,
+    pub identity: String,
+    pub nonce: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairProof {
+    pub identity: String,
+    pub signature: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairCommit {
+    pub sas: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthChallenge {
+    pub nonce: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthResponse {
+    pub device_id: String,
+    pub signature: String,
+    pub ephemeral: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseRequest {
+    pub lease: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseGrant {
+    pub lease: u64,
+    pub owner: String,
+    pub ttl_ms: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseRelease {
+    pub lease: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DisplayInfo {
+    pub id: u32,
+    pub name: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale: f32,
+    pub primary: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DisplayList {
+    pub displays: Vec<DisplayInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEvent {
+    /// HID usage id from the Keyboard/Keypad page.
+    pub usage: u16,
+    /// Bit 0 shift, 1 control, 2 alt, 3 meta, 4 caps lock.
+    pub modifiers: u8,
+    pub down: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ButtonEvent {
+    /// 0 left, 1 right, 2 middle.
+    pub button: u8,
+    pub down: bool,
+    pub display: u32,
+    pub x: u16,
+    pub y: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScrollEvent {
+    pub display: u32,
+    pub dx: i32,
+    pub dy: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextEvent {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardOffer {
+    pub kind: String,
+    pub size: u32,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardData {
+    pub kind: String,
+    /// Base64 payload. Images are PNG.
+    pub data: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileOffer {
+    pub transfer_id: u64,
+    pub name: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileAccept {
+    pub transfer_id: u64,
+    pub offset: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileChunk {
+    pub transfer_id: u64,
+    pub offset: u64,
+    /// Base64 payload.
+    pub data: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileDone {
+    pub transfer_id: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ping {
+    pub ts_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pong {
+    pub ts_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ErrorMsg {
+    pub code: String,
+    pub message: String,
+}
+
+impl ControlMessage {
+    /// Serialize to a WebSocket text payload.
+    pub fn to_json(&self) -> Result<String, ProtoError> {
+        Ok(serde_json::to_string(self)?)
+    }
+
+    /// Parse a WebSocket text payload.
+    pub fn from_json(input: &str) -> Result<Self, ProtoError> {
+        Ok(serde_json::from_str(input)?)
+    }
+}
+
+/// High-rate pointer packet. Always sealed before it leaves the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct InputPacket {
+    pub kind: InputKind,
+    pub sequence: u32,
+    pub timestamp_ms: u32,
+    pub display: u8,
+    pub flags: u8,
+    pub x: u16,
+    pub y: u16,
+    pub aux: i16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum InputKind {
+    #[default]
+    Move = 0,
+    Scroll = 1,
+    /// Reserved for pressure or future axes.
+    Axis = 2,
+}
+
+impl InputPacket {
+    /// Encode the 20-byte plaintext header. The caller appends the AEAD tag.
+    pub fn encode(self) -> [u8; INPUT_HEADER_LEN] {
+        let mut out = [0_u8; INPUT_HEADER_LEN];
+        out[0..2].copy_from_slice(&INPUT_MAGIC.to_le_bytes());
+        out[2] = u8::try_from(PROTOCOL_VERSION).expect("version fits in a byte");
+        out[3] = self.kind as u8;
+        out[4..8].copy_from_slice(&self.sequence.to_le_bytes());
+        out[8..12].copy_from_slice(&self.timestamp_ms.to_le_bytes());
+        out[12] = self.display;
+        out[13] = self.flags;
+        out[14..16].copy_from_slice(&self.x.to_le_bytes());
+        out[16..18].copy_from_slice(&self.y.to_le_bytes());
+        out[18..20].copy_from_slice(&self.aux.to_le_bytes());
+        out
+    }
+
+    /// Decode a 20-byte plaintext header.
+    pub fn decode(bytes: &[u8]) -> Result<Self, ProtoError> {
+        if bytes.len() != INPUT_HEADER_LEN {
+            return Err(ProtoError::BadLength {
+                expected: INPUT_HEADER_LEN,
+                actual: bytes.len(),
+            });
+        }
+        if u16::from_le_bytes([bytes[0], bytes[1]]) != INPUT_MAGIC {
+            return Err(ProtoError::BadMagic);
+        }
+        if u16::from(bytes[2]) != PROTOCOL_VERSION {
+            return Err(ProtoError::BadVersion(u16::from(bytes[2])));
+        }
+        let aux = i16::from_le_bytes([bytes[18], bytes[19]]);
+        Ok(Self {
+            kind: match bytes[3] {
+                0 => InputKind::Move,
+                1 => InputKind::Scroll,
+                2 => InputKind::Axis,
+                other => return Err(ProtoError::BadKind(other)),
+            },
+            sequence: u32::from_le_bytes(bytes[4..8].try_into().expect("fixed slice")),
+            timestamp_ms: u32::from_le_bytes(bytes[8..12].try_into().expect("fixed slice")),
+            display: bytes[12],
+            flags: bytes[13],
+            x: u16::from_le_bytes([bytes[14], bytes[15]]),
+            y: u16::from_le_bytes([bytes[16], bytes[17]]),
+            aux,
+        })
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProtoError {
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("bad magic")]
+    BadMagic,
+    #[error("bad version {0}")]
+    BadVersion(u16),
+    #[error("bad length, expected {expected}, got {actual}")]
+    BadLength { expected: usize, actual: usize },
+    #[error("bad input kind {0}")]
+    BadKind(u8),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_roundtrip() {
+        let msg = ControlMessage::Key(KeyEvent {
+            usage: 0x04,
+            modifiers: 0b0000_0010,
+            down: true,
+        });
+        let json = msg.to_json().expect("serialize");
+        assert!(json.contains("\"t\":\"key\""));
+        let back = ControlMessage::from_json(&json).expect("parse");
+        assert_eq!(msg, back);
+    }
+
+    #[test]
+    fn txt_roundtrip() {
+        let txt = ServiceTxt {
+            version: PROTOCOL_VERSION,
+            device_id: "a1b2c3d4".into(),
+            name: "Mac Studio".into(),
+            capabilities: 0b1011,
+        };
+        let pairs = txt.pairs();
+        let borrowed: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let back = ServiceTxt::from_pairs(borrowed).expect("parse");
+        assert_eq!(txt, back);
+    }
+
+    #[test]
+    fn input_packet_roundtrip() {
+        let packet = InputPacket {
+            kind: InputKind::Move,
+            sequence: 42,
+            timestamp_ms: 1234,
+            display: 1,
+            flags: 0,
+            x: 0x1234,
+            y: 0x5678,
+            aux: -7,
+        };
+        let bytes = packet.encode();
+        assert_eq!(bytes.len(), INPUT_HEADER_LEN);
+        let back = InputPacket::decode(&bytes).expect("decode");
+        assert_eq!(packet.kind, back.kind);
+        assert_eq!(packet.sequence, back.sequence);
+        assert_eq!(packet.x, back.x);
+        assert_eq!(packet.y, back.y);
+        assert_eq!(packet.aux, back.aux);
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(matches!(
+            InputPacket::decode(&[0; 20]),
+            Err(ProtoError::BadMagic)
+        ));
+        assert!(matches!(
+            InputPacket::decode(&[0; 3]),
+            Err(ProtoError::BadLength { .. })
+        ));
+    }
+}

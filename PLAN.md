@@ -1,0 +1,391 @@
+# meshlink — build plan
+
+Status: draft for confirmation
+Date: 2026-12-09
+Codename: `meshlink`
+
+---
+
+## 1. What we build
+
+One app family that lets nearby machines share one keyboard and one mouse.
+
+- iPhone and iPad send input to a Mac or a PC.
+- Mac and PC share input in both directions with edge switching.
+- A phone or tablet uses a trackpad area on the top of the screen and a keyboard below it.
+- Every pair uses a visual pairing ceremony: a 3D cloud of points that encodes a key. The camera reads it.
+
+Version 1 works on one local network. A routerless mode comes later, behind a transport interface.
+
+### Device matrix
+
+| Device | Controller | Target | Notes |
+|---|---|---|---|
+| iPhone | yes | no | iOS blocks system input injection |
+| iPad | yes | no | same limit |
+| Mac | yes | yes | Accessibility permission |
+| Windows PC | yes | yes | SendInput, low-level hooks |
+
+"Every device controls every other" holds for Mac and PC as targets. Apple mobile devices are controllers only. This is an OS limit, not a design choice.
+
+---
+
+## 2. Verified constraints
+
+| # | Constraint | Consequence |
+|---|---|---|
+| C1 | No public iOS API injects input into other apps. | iPhone and iPad cannot be targets. |
+| C2 | `MultipeerConnectivity` is deprecated in iOS 26. Apple points to `Network.framework` (TN3213). | Do not build on Multipeer. |
+| C3 | `Wi-Fi Aware` exists on iOS 26, iPadOS 26, and Mac Catalyst 26. Windows has no NAN API. | Wi-Fi Aware cannot be the cross-platform routerless path. |
+| C4 | The Windows PC has no Wi-Fi and no Bluetooth. | Version 1 needs a LAN or a direct link. Routerless needs added hardware later. |
+| C5 | Input injection needs TCC permissions: Accessibility and Screen Recording on macOS. | Onboarding must explain and deep-link to System Settings. |
+| C6 | Native apps cannot inject input into macOS secure input fields or the login window, or into Windows elevated windows and the UAC desktop. | Password fields and UAC prompts are explicitly unsupported. |
+| C7 | A free Apple team signs for 7 days. | Weekly reinstall during development. A paid account is recommended before daily use. |
+| C8 | iOS apps cannot run networking in the background as a controller. | The iPhone app must stay in the foreground while sending input. |
+
+---
+
+## 3. Locked decisions
+
+| Area | Decision |
+|---|---|
+| Roles | Apple mobile = controller only. Mac and PC = both roles. |
+| Transport | WebSocket for control. UDP for pointer motion and media. |
+| Discovery | Bonjour/mDNS on the local network. Manual endpoint and QR as fallbacks. |
+| Scope 1.0 | Keyboard, mouse, clipboard, file transfer, remote screen view, multi-monitor. |
+| Reach | Same LAN only. No internet relay, no accounts. |
+| Control model | Session/picker plus trackpad on touch. Edge switching with a layout canvas on desktop. |
+| Pairing | Animated particle cloud with an encoded key. Camera scan. QR and 6-digit SAS fallback. |
+| Desktop stack | Tauri v2 plus a web UI. Input timing in native Rust. |
+| Apple stack | SwiftUI, Metal, AVFoundation, CryptoKit, Network.framework. |
+| Minimum OS | iOS/iPadOS 26.0. macOS 15.0. Windows 10 1903+ and Windows 11. |
+| Distribution | Personal sideload. App Store later. |
+| Codename | `meshlink`. Brand chosen before release. |
+
+---
+
+## 4. Architecture
+
+### 4.1 Topology
+
+```
+                 mDNS + WS:47800 + UDP:47801
+   ┌──────────────┐        ┌──────────────┐        ┌──────────────┐
+   │  iPhone      │◄──────►│  Mac         │◄──────►│  Windows PC  │
+   │  controller  │        │  both roles  │        │  both roles  │
+   └──────────────┘        └──────────────┘        └──────────────┘
+                                  ▲
+                                  │
+                           ┌──────────────┐
+                           │  iPad        │
+                           │  controller  │
+                           └──────────────┘
+```
+
+Peers connect directly. Every target listens. Controllers dial outward. No central server.
+
+### 4.2 Discovery
+
+- Service type: `_meshlink._tcp`.
+- TXT record: `v=1`, `id=<8 hex>`, `name=<display name>`, `caps=<flags>`.
+- Advertise on all interfaces. Browse with `NWBrowser` on Apple and `mdns-sd` on Rust.
+- Fallbacks: manual `host:port`, and a QR code that contains an endpoint plus a pairing token.
+- Required Info.plist keys: `NSLocalNetworkUsageDescription`, `NSBonjourServices`.
+- macOS 15 also shows a Local Network privacy prompt. Handle denial with a clear error.
+
+### 4.3 Control channel
+
+- WebSocket on TCP 47800.
+- Before authentication: JSON text frames for versioning and diagnostics.
+- After authentication: every frame is a ChaCha20-Poly1305 sealed binary blob. The WebSocket stays plain `ws://`. TLS adds certificate pain on a LAN and no value over AEAD.
+- Message types:
+
+```
+hello, hello_ok
+pair_begin, pair_proof, pair_commit
+auth_challenge, auth_response
+lease_request, lease_grant, lease_release
+display_list, display_changed
+key, button, scroll, text
+clipboard_offer, clipboard_data
+file_offer, file_accept, file_chunk, file_done
+ping, pong, error
+```
+
+- Key events use HID usage IDs plus a modifier mask. Targets map them to `CGKeyCode` or Windows `VK`.
+- Plain text uses Unicode injection, not key codes. This supports any layout and any language.
+
+### 4.4 Input channel
+
+- UDP on port 47801.
+- Pointer motion only. Keyboard and buttons stay on the reliable channel.
+- 40-byte sealed datagrams at 120 Hz. About 5 KB/s. Negligible.
+- Sequence number and timestamp. Drop older packets. Never queue motion.
+- Absolute normalized coordinates per display. This avoids drift and handles DPI.
+- Adaptive rate: 120 Hz on a clean link, 60 Hz under loss.
+
+### 4.5 Media channel
+
+- UDP on port 47801, separate stream ID. H.264 NAL units in 1,200-byte fragments.
+- Encoder: VideoToolbox on macOS, Media Foundation on Windows.
+- Decoder: VideoToolbox on iOS and macOS. WebCodecs in the Tauri webview, with a native fallback spike.
+- Keyframe on request over the control channel. Adaptive bitrate 4–12 Mbps.
+- Milestone M6 starts with MJPEG to prove the pipeline, then swaps in H.264.
+
+### 4.6 Cryptography
+
+- Identity: Ed25519 long-term key per device.
+- Key agreement: ephemeral X25519 per session, signed by the identity key.
+- AEAD: ChaCha20-Poly1305 with a 12-byte counter nonce.
+- KDF: HKDF-SHA256.
+- Key schedule from the session secret and transcript hash:
+
+```
+k_ctrl_c2s, k_ctrl_s2c
+k_input_c2s
+k_media_s2c
+```
+
+- Replay protection: per-direction counter plus a 64-packet window.
+- Pairing stores the peer identity key and a display name in the Keychain (Apple) or DPAPI (Windows).
+- SAS: six digits derived from the transcript. Both sides show it. The human compares it.
+- No forward secrecy gap: ephemeral session keys protect past traffic if a long-term key leaks later.
+
+### 4.7 Input injection
+
+**macOS target**
+- `CGEvent` posted to `.cghidEventTap`. Requires Accessibility trust.
+- Coordinate space: global display space, top-left origin, negative values allowed.
+- Unicode text via `CGEventKeyboardSetUnicodeString`.
+- Suppression for edge switching via a `CGEventTap` at `.cgAnnotatedSessionEventTap`.
+
+**Windows target**
+- `SendInput` with absolute normalized coordinates over the virtual desktop.
+- Per-monitor DPI awareness v2.
+- Unicode via `KEYEVENTF_UNICODE`.
+- Suppression via `WH_KEYBOARD_LL` and `WH_MOUSE_LL`.
+
+**Both**
+- Never inject while the target is locked. Detect and report.
+- Release all keys and buttons on disconnect. This prevents stuck modifiers.
+
+### 4.8 Control models
+
+**Session mode (iPhone, iPad)**
+- Pick a target from the nearby list.
+- The top 40% of the screen is a trackpad. The bottom is the keyboard.
+- Trackpad gestures: tap to click, two-finger scroll, two-finger tap for right click, drag with a long press, three-finger swipe for Mission Control.
+- A hardware keyboard, when attached, sends HID usages through `UIKeyCommand`.
+- The app holds an exclusive input lease on the target.
+
+**Edge mode (Mac, PC)**
+- A canvas holds one rectangle per machine. Dragging sets the relative arrangement.
+- When the cursor reaches a shared edge, the origin captures the pointer, asks the neighbor for a lease, and forwards input.
+- Returning across the edge releases the lease.
+- Visual feedback: a thin glow on the edge, plus a HUD with the active target name.
+- Layouts are stored per controller, not per target.
+
+**Arbitration**
+- One input lease per target at a time. TTL 2 s, renewed at 2 Hz.
+- A stale lease expires after 1 s of silence.
+- Manual "take control" preempts an idle lease. Active typing is never preempted silently.
+
+### 4.9 Pairing ceremony
+
+1. The target shows the particle cloud. The controller opens the scanner.
+2. The cloud carries 20 bytes: 8-byte identity fingerprint, 6-byte nonce, 1 version, 1 flags, 4-byte CRC.
+3. Frames repeat at 12 fps. Each frame adds a frame index and a parity block. The scanner collects frames until the CRC matches.
+4. The controller verifies the fingerprint against the identity key it receives on the control channel.
+5. The controller returns its identity key and a signature over the transcript.
+6. Both sides show a 6-digit SAS. The user confirms on both.
+7. Keys are stored. The session key is derived. The pair is complete.
+
+Fallbacks, always available:
+- A QR code with the same 20 bytes. Scan with `AVCaptureMetadataOutput`.
+- A 6-digit code typed by the user. Same SAS, no camera.
+
+Visual design:
+- 30k points in a curl-noise flow field, converging into a sphere, then into a checkmark.
+- Metal compute on iOS and macOS Swift. WebGL2 instancing in the Tauri webview.
+- The code ring sits inside the cloud and pulses at 12 fps. It is readable by the camera but not obvious to the eye.
+- Reduce motion respects the accessibility setting.
+
+### 4.10 UI surfaces
+
+| Surface | Content |
+|---|---|
+| iOS/iPadOS | Nearby devices, pairing scanner, trackpad, keyboard, clipboard, files, screen view |
+| macOS/Windows | Menu bar or tray, device list, layout canvas, pairing window with the cloud, permissions onboarding, settings, screen viewer |
+| Shared | Status (connected, leased, streaming), error banners |
+
+### 4.11 Repository layout
+
+```
+meshlink/
+├── PLAN.md
+├── README.md
+├── docs/
+│   ├── protocol.md
+│   ├── pairing.md
+│   └── adr/
+├── crates/
+│   ├── meshlink-proto/      # messages, codec, test vectors
+│   ├── meshlink-crypto/     # X25519, Ed25519, AEAD, HKDF
+│   ├── meshlink-net/        # mDNS, WS, UDP, sessions
+│   ├── meshlink-input/      # macOS + Windows injection and hooks
+│   ├── meshlink-capture/    # ScreenCaptureKit, WGC, encoders
+│   ├── meshlink-clipboard/
+│   └── meshlinkd/           # headless target daemon
+├── apps/
+│   └── desktop/             # Tauri v2, macOS + Windows
+├── apple/
+│   ├── MeshlinkKit/         # Swift package: proto, crypto, net, discovery
+│   ├── MeshlinkApp/         # iOS/iPadOS SwiftUI app
+│   └── MeshlinkKitTests/
+└── tools/
+    ├── loopback/            # synthetic input and latency harness
+    └── visual-code/         # encoder, decoder, golden frames
+```
+
+Why Tauri for the Mac as well: one input-injection implementation, one protocol stack, one UI codebase. A native SwiftUI shell can wrap the Rust daemon later if the menu bar needs a more native feel. Revisit trigger: macOS polish complaints after M4.
+
+---
+
+## 5. Protocol v1 summary
+
+| Item | Value |
+|---|---|
+| Protocol version | `meshlink/1` |
+| Discovery | `_meshlink._tcp`, TXT `v=1` |
+| Control | `ws://<host>:47800`, JSON before auth, sealed binary after |
+| Input | UDP `47801`, stream 0 |
+| Media | UDP `47801`, stream 1 |
+| Max control frame | 1 MiB (bulk uses chunked frames) |
+| Input rate | 120 Hz adaptive |
+| Keepalive | WS ping every 5 s, UDP hello every 10 s |
+| Clock | Monotonic milliseconds in the session |
+
+All multi-byte fields are little-endian. The full message table lives in `docs/protocol.md`, written in M0.
+
+---
+
+## 6. Milestones
+
+Estimates assume one developer with AI assistance. They are ranges, not commitments.
+
+### M0 — Skeleton (2 days)
+- Monorepo, CI, Rust workspace, Swift package, Tauri shell.
+- `docs/protocol.md`, ADRs 0001–0004.
+- `meshlink-probe`: advertise, browse, connect, echo.
+- **Done when:** the Mac app finds the iPhone app by mDNS, and an echo round-trip succeeds both ways.
+
+### M1 — Pairing (10 days)
+- Identity keys, Keychain and DPAPI storage.
+- Particle cloud renderer on iOS and web.
+- Camera scanner, frame collector, QR fallback, SAS screen.
+- Paired device store, reconnect authentication, unpair.
+- **Done when:** iPhone pairs with the Mac in under 15 s. A corrupted code fails. Reconnect needs no scan.
+
+### M2 — Mac target and iOS controller (6 days)
+- Accessibility onboarding, `CGEvent` injection, HID to `CGKeyCode` map, Unicode text.
+- Trackpad area, custom keyboard, modifiers, hardware keyboard, haptics.
+- **Done when:** typing, clicking, dragging, and scrolling work in TextEdit. Median input latency is under 10 ms on LAN.
+
+### M3 — Windows target (8 days)
+- `SendInput`, DPI awareness, Unicode, key mapping, permission-free install.
+- Tray app, target mode, firewall rule prompt.
+- **Done when:** the iPad controls the PC with the same feature set as the Mac.
+
+### M4 — Edge switching (8 days)
+- `CGEventTap` and `WH_MOUSE_LL` capture with suppression.
+- Layout canvas, edge geometry, lease protocol, HUD, stuck-key recovery.
+- **Done when:** the Mac cursor crosses onto the PC and back. Copy-paste shortcuts arrive at the right machine. No stuck modifiers after a cable pull.
+
+### M5 — Clipboard and files (8 days)
+- Text and PNG clipboard, loop prevention, `UIPasteControl` on iOS.
+- File transfer over chunked control frames, progress, resume, checksum.
+- **Done when:** text and images sync both ways. A 1 GB file arrives intact with a matching SHA-256.
+
+### M6 — Screen view (15 days)
+- M6a: MJPEG pipeline at 15 fps, correct input mapping.
+- M6b: hardware H.264, adaptive bitrate, WebCodecs decode with a native fallback.
+- **Done when:** 1080p30 at under 150 ms on LAN, stable for 30 minutes.
+
+### M7 — Multi-monitor and polish (7 days)
+- Display enumeration, per-display capture, display switching, layout mapping.
+- Onboarding, error states, reduce motion, localization hooks.
+- **Done when:** a three-display target maps the cursor correctly on every display.
+
+### M8 — Packaging and transport slot (5 days)
+- MSI/NSIS installer, macOS DMG, signing notes, TestFlight when a paid account exists.
+- `Transport` trait with `Lan` as the only implementation. ADR for AWDL, BLE, and hotspot.
+- **Done when:** a clean machine installs, grants permissions, pairs, and controls in under five minutes.
+
+**Total: about 69 developer days.**
+
+---
+
+## 7. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Custom visual code fails to decode in real light | Pairing blocks | Build QR first. Ship the cloud as the visual and the QR as the code. Add cloud decoding behind a flag. |
+| WebCodecs is unavailable or slow in WKWebView | Screen view stalls | Spike in M6a. Fallback: native `CAMetalLayer` overlay driven by Rust. |
+| TCC identity changes on every rebuild | Permissions reset constantly | Fixed bundle ID and a stable local signing certificate from M1. |
+| Free team expires every 7 days | Weekly reinstall | Keep a build script. Recommend the paid account before M8. |
+| Stuck modifier keys after a drop | Dangerous input | Release-all on disconnect, lease expiry, and a panic hotkey on the target. |
+| Windows UIPI blocks input to elevated apps | Partial control | Document the limit. Optional elevated helper later. |
+| macOS local network prompt denied | No discovery | Manual host entry and QR endpoint. |
+| iOS ATS blocks `ws://` to raw IP addresses since iOS 17 | No control channel on device | Set `NSAllowsLocalNetworking` and `NSLocalNetworkUsageDescription`. Verify in M1 on hardware. |
+| H.264 encoder differences across GPUs | Video artifacts | Validate on Intel, Apple Silicon, and one NVIDIA and one AMD PC. |
+
+---
+
+## 8. Explicitly out of scope for 1.0
+
+- Controlling iPhone or iPad system-wide.
+- Internet relay, NAT traversal, accounts, cloud sync.
+- Login window, lock screen, UAC desktop, secure input fields.
+- Audio streaming.
+- Relative mouse mode for games.
+- Linux targets.
+- Android controllers.
+- Background operation on iOS.
+- App Store release.
+
+---
+
+## 9. Assumptions to confirm during M0
+
+1. The Mac and the PC sit on the same subnet as the Wi-Fi devices. Some routers block multicast between wired and wireless clients. Test early.
+2. The PC runs Windows 10 1903+ or Windows 11 with WebView2.
+3. The iPhone and iPad run iOS/iPadOS 26 and support Metal.
+4. The Mac runs macOS 15 or later.
+5. The user accepts the 7-day resign cycle until a paid account exists.
+6. No machine is controlled while locked or logged out.
+
+---
+
+## 10. Immediate next steps (M0)
+
+1. Create the workspace and CI.
+2. Write `docs/protocol.md` and ADR 0001 (transport), 0002 (crypto), 0003 (desktop stack), 0004 (pairing).
+3. Build `meshlink-probe` and prove mDNS plus WebSocket echo between the Mac and the iPhone.
+4. Record the first latency baseline.
+
+Nothing else starts until this plan is confirmed.
+
+---
+
+## 11. Progress log
+
+### M0 — complete, 2026-12-09
+
+- Rust workspace with proto, crypto, net, input, capture, clipboard, daemon, and probe.
+- Swift package `MeshlinkKit` with discovery, control channel, and crypto.
+- Bonjour discovery works in both directions between Rust and Swift.
+- WebSocket echo works Rust to Swift. Round trip is under 7 ms in process, 36 ms including URLSession setup.
+- Cross-language crypto parity is pinned by shared test vectors.
+- `docs/protocol.md`, `docs/pairing.md`, ADRs 0001–0004, CI, and the Tauri shell.
+- Deviation: the Swift probe runs on macOS, not on iOS. The iPhone and iPad app needs an Xcode project and signing, so that lands in M1. Add about 3 days to the M1 estimate for the Xcode target, entitlements, and provisioning.
+

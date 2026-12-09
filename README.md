@@ -1,0 +1,95 @@
+# meshlink
+
+Share one keyboard and one mouse across a Mac, a Windows PC, an iPhone, and an
+iPad. Direct peer-to-peer on the local network. No account, no cloud.
+
+Codename: `meshlink`. Brand name comes before release.
+
+## Status
+
+Milestone M0. Discovery and transport skeleton are working.
+
+- Bonjour discovery both directions: Rust to Swift and Swift to Rust.
+- WebSocket echo between Rust and Swift.
+- Identity, session key schedule, sealing, and replay window in both languages,
+  pinned by shared test vectors.
+- Protocol spec and pairing design written.
+
+No input injection yet. See `PLAN.md` for the full schedule.
+
+## Layout
+
+```
+crates/            Rust workspace: protocol, crypto, net, input, capture
+apps/desktop/      Tauri v2 desktop shell (M1)
+apple/             Swift package: MeshlinkKit, iOS app, probes
+docs/              protocol, pairing, ADRs
+tools/probe/       transport probe
+```
+
+## Requirements
+
+- Rust 1.93 or newer (pinned in `rust-toolchain.toml`)
+- Xcode 26.2 or newer, Swift 6.2
+- Node 20 or newer for the desktop shell
+- macOS 15 or newer, iOS 26 or newer
+- Windows 10 1903 or newer with WebView2
+
+## Build and test
+
+Rust:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+Swift:
+
+```sh
+swift test --package-path apple
+```
+
+## Run the M0 probe
+
+Terminal 1, target:
+
+```sh
+cargo run -p meshlinkd -- serve --name "Mac Target"
+```
+
+Terminal 2, find it:
+
+```sh
+cargo run -p meshlink-probe -- browse --seconds 5
+```
+
+Terminal 2, round trip:
+
+```sh
+cargo run -p meshlink-probe -- echo --url ws://127.0.0.1:47800
+```
+
+Swift client:
+
+```sh
+swift run --package-path apple meshlink-swift-probe browse --seconds 5
+swift run --package-path apple meshlink-swift-probe echo --url ws://127.0.0.1:47800
+```
+
+## Design rules
+
+- LAN only in 1.0. A `Transport` trait keeps room for AWDL, BLE, and hotspot.
+- Apple mobile devices are controllers only. iOS does not allow system input
+  injection by third-party apps.
+- Never inject input while a target is locked.
+- Release every key and button when a lease ends.
+- Motion never waits in a queue.
+
+## Documents
+
+- `PLAN.md` — scope, milestones, risks
+- `docs/protocol.md` — wire format
+- `docs/pairing.md` — cloud, camera, SAS
+- `docs/adr/` — decisions

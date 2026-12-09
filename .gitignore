@@ -1,0 +1,14 @@
+target/
+build/
+dist/
+node_modules/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+.swiftpm/
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/

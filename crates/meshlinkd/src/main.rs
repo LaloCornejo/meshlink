@@ -1,0 +1,49 @@
+//! meshlink target daemon.
+//!
+//! M0 only speaks the echo protocol so transport work can be tested before
+//! pairing and injection exist.
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+#[command(name = "meshlinkd", about = "meshlink target daemon")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Advertise over Bonjour and accept WebSocket connections.
+    Serve {
+        /// Friendly name shown to controllers.
+        #[arg(long, default_value = "meshlink target")]
+        name: String,
+        /// Control port.
+        #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
+        port: u16,
+    },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    match Cli::parse().command {
+        Command::Serve { name, port } => {
+            let advertisement = meshlink_net::advertise(&name, port, 0)?;
+            tracing::info!(
+                service = %advertisement.fullname,
+                port,
+                "advertising meshlink target"
+            );
+            meshlink_net::run_echo_server(port).await
+        }
+    }
+}

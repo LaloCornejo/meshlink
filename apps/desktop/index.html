@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>meshlink</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #08090c;
+        --ink: #eef1f7;
+        --muted: #8b93a7;
+        --accent: #7ad7ff;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: radial-gradient(circle at 50% 40%, #11151f 0%, var(--bg) 70%);
+        color: var(--ink);
+        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+      main {
+        position: relative;
+        height: 100%;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        gap: 8px;
+        pointer-events: none;
+      }
+      h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+      p { margin: 0; color: var(--muted); }
+      .dot { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <canvas id="cloud"></canvas>
+    <main>
+      <h1>meshlink</h1>
+      <p>transport shell <span class="dot">·</span> <span id="version">0.1.0</span></p>
+      <p id="status">waiting for the first peer</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
