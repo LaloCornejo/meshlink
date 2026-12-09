@@ -51,6 +51,13 @@ Swift:
 swift test --package-path apple
 ```
 
+Desktop icon, when the artwork changes:
+
+```sh
+swift tools/icon/make_icon.swift apps/desktop/app-icon.png
+cd apps/desktop && npx tauri icon ./app-icon.png
+```
+
 ## Run the M0 probe
 
 Terminal 1, target:
