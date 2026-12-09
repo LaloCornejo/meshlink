@@ -11,12 +11,18 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+base64 = "0.22"
 clap.workspace = true
-meshlink-proto = { path = "../../crates/meshlink-proto" }
+futures-util.workspace = true
+hex.workspace = true
+meshlink-crypto = { path = "../../crates/meshlink-crypto" }
 meshlink-net = { path = "../../crates/meshlink-net" }
+meshlink-proto = { path = "../../crates/meshlink-proto" }
 tokio.workspace = true
+tokio-tungstenite.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+url = "2"
 
 [lints]
 workspace = true

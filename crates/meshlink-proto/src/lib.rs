@@ -108,18 +108,21 @@ pub struct HelloOk {
     pub device_id: String,
     pub name: String,
     pub capabilities: u32,
+    pub identity: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairBegin {
     pub device_id: String,
     pub identity: String,
+    pub ephemeral: String,
     pub nonce: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PairProof {
     pub identity: String,
+    pub ephemeral: String,
     pub signature: String,
 }
 
@@ -131,6 +134,7 @@ pub struct PairCommit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthChallenge {
     pub nonce: String,
+    pub ephemeral: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +352,67 @@ impl InputPacket {
     }
 }
 
+/// Smallest payload the pairing cloud and QR code carry.
+pub const PAIRING_PAYLOAD_LEN: usize = 20;
+
+/// The 20 bytes behind the pairing ceremony.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairingCode {
+    pub fingerprint: [u8; 8],
+    pub nonce: [u8; 6],
+    pub version: u8,
+    pub flags: u8,
+}
+
+impl PairingCode {
+    /// Build a code for the current protocol version.
+    #[must_use]
+    pub fn new(fingerprint: [u8; 8], nonce: [u8; 6], flags: u8) -> Self {
+        Self {
+            fingerprint,
+            nonce,
+            version: u8::try_from(PROTOCOL_VERSION).expect("version fits in a byte"),
+            flags,
+        }
+    }
+
+    /// Encode with a CRC-32 over the first 16 bytes.
+    #[must_use]
+    pub fn encode(&self) -> [u8; PAIRING_PAYLOAD_LEN] {
+        let mut out = [0_u8; PAIRING_PAYLOAD_LEN];
+        out[0..8].copy_from_slice(&self.fingerprint);
+        out[8..14].copy_from_slice(&self.nonce);
+        out[14] = self.version;
+        out[15] = self.flags;
+        let crc = crc32fast::hash(&out[..16]);
+        out[16..20].copy_from_slice(&crc.to_le_bytes());
+        out
+    }
+
+    /// Decode and verify.
+    pub fn decode(bytes: &[u8]) -> Result<Self, ProtoError> {
+        if bytes.len() != PAIRING_PAYLOAD_LEN {
+            return Err(ProtoError::BadLength {
+                expected: PAIRING_PAYLOAD_LEN,
+                actual: bytes.len(),
+            });
+        }
+        let expected = u32::from_le_bytes(bytes[16..20].try_into().expect("fixed slice"));
+        if crc32fast::hash(&bytes[..16]) != expected {
+            return Err(ProtoError::BadCrc);
+        }
+        if u16::from(bytes[14]) != PROTOCOL_VERSION {
+            return Err(ProtoError::BadVersion(u16::from(bytes[14])));
+        }
+        Ok(Self {
+            fingerprint: bytes[0..8].try_into().expect("fixed slice"),
+            nonce: bytes[8..14].try_into().expect("fixed slice"),
+            version: bytes[14],
+            flags: bytes[15],
+        })
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProtoError {
     #[error("json: {0}")]
@@ -360,6 +425,8 @@ pub enum ProtoError {
     BadLength { expected: usize, actual: usize },
     #[error("bad input kind {0}")]
     BadKind(u8),
+    #[error("bad crc")]
+    BadCrc,
 }
 
 #[cfg(test)]
@@ -416,6 +483,37 @@ mod tests {
         assert_eq!(packet.x, back.x);
         assert_eq!(packet.y, back.y);
         assert_eq!(packet.aux, back.aux);
+    }
+
+    #[test]
+    fn pairing_code_roundtrip() {
+        let code = PairingCode::new([1, 2, 3, 4, 5, 6, 7, 8], [9, 10, 11, 12, 13, 14], 0b11);
+        let bytes = code.encode();
+        let back = PairingCode::decode(&bytes).expect("decode");
+        assert_eq!(code, back);
+    }
+
+    #[test]
+    fn pairing_code_matches_swift_vector() {
+        let code = PairingCode::new([0, 1, 2, 3, 4, 5, 6, 7], [9, 10, 11, 12, 13, 14], 3);
+        assert_eq!(
+            code.encode(),
+            [
+                0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+                0x01, 0x03, 0xe6, 0x7e, 0x24, 0x7e
+            ]
+        );
+    }
+
+    #[test]
+    fn pairing_code_rejects_tamper() {
+        let code = PairingCode::new([0; 8], [0; 6], 0);
+        let mut bytes = code.encode();
+        bytes[2] ^= 0x40;
+        assert!(matches!(
+            PairingCode::decode(&bytes),
+            Err(ProtoError::BadCrc)
+        ));
     }
 
     #[test]

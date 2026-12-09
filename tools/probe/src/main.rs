@@ -5,6 +5,8 @@
 //! - `browse` discovers peers.
 //! - `echo` connects to a peer and checks the round trip.
 
+mod pair;
+
 use std::time::Duration;
 
 use anyhow::Result;
@@ -37,6 +39,16 @@ enum Command {
         url: String,
         #[arg(long, default_value = "meshlink-ping")]
         text: String,
+    },
+    /// Pair with a target using its meshlink:// link.
+    Pair {
+        #[arg(long)]
+        link: String,
+        #[arg(long, default_value = "meshlink probe")]
+        name: String,
+        /// Skip the local Enter prompt.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -75,6 +87,7 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Pair { link, name, yes } => pair::run(&link, &name, yes).await,
         Command::Echo { url, text } => {
             let started = std::time::Instant::now();
             let reply = meshlink_net::echo_once(&url, &text).await?;

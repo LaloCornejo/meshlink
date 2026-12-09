@@ -387,5 +387,11 @@ Nothing else starts until this plan is confirmed.
 - WebSocket echo works Rust to Swift. Round trip is under 7 ms in process, 36 ms including URLSession setup.
 - Cross-language crypto parity is pinned by shared test vectors.
 - `docs/protocol.md`, `docs/pairing.md`, ADRs 0001–0004, CI, and the Tauri shell.
+### M1a — in progress
+
+- Rust target pairing: QR link, signed transcript, SAS, peer store. Verified end to end with the probe.
+- iOS app: SwiftUI scanner, paste fallback, Keychain identity, paired device list.
+- Pending: Xcode project generation, simulator build, and an on-device camera test.
+
 - Deviation: the Swift probe runs on macOS, not on iOS. The iPhone and iPad app needs an Xcode project and signing, so that lands in M1. Add about 3 days to the M1 estimate for the Xcode target, entitlements, and provisioning.
 

@@ -50,12 +50,18 @@ pub struct PublicIdentity {
 }
 
 impl Identity {
+    /// Fresh 32-byte seed from the OS random source.
+    #[must_use]
+    pub fn random_seed() -> [u8; 32] {
+        let mut seed = [0_u8; 32];
+        OsRng.fill_bytes(&mut seed);
+        seed
+    }
+
     /// Generate a fresh identity from the OS random source.
     #[must_use]
     pub fn generate() -> Self {
-        let mut seed = [0_u8; 32];
-        OsRng.fill_bytes(&mut seed);
-        Self::from_seed(&seed)
+        Self::from_seed(&Self::random_seed())
     }
 
     /// Rebuild an identity from a stored 32-byte seed.
@@ -103,6 +109,26 @@ impl PublicIdentity {
         };
         key.verify(message, &Signature::from_bytes(signature))
             .is_ok()
+    }
+
+    /// Encode as `signing || agreement`, 64 bytes.
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; 64] {
+        let mut out = [0_u8; 64];
+        out[..32].copy_from_slice(&self.signing);
+        out[32..].copy_from_slice(&self.agreement);
+        out
+    }
+
+    /// Decode a 64-byte public identity.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
+        if bytes.len() != 64 {
+            return Err(CryptoError::BadKey);
+        }
+        Ok(Self {
+            signing: bytes[..32].try_into().expect("fixed slice"),
+            agreement: bytes[32..].try_into().expect("fixed slice"),
+        })
     }
 
     /// Short fingerprint shown in the UI and encoded in the pairing cloud.
@@ -305,6 +331,58 @@ impl Opener {
     }
 }
 
+/// Canonical bytes the controller signs during the first pair.
+///
+/// Fields are length-prefixed with a little-endian `u32`. Keys are binary and
+/// may contain zero bytes, so separators alone are not safe.
+#[must_use]
+pub fn pair_transcript(
+    controller_id: &str,
+    target_id: &str,
+    nonce: &[u8],
+    controller_signing: &[u8; 32],
+    target_signing: &[u8; 32],
+    controller_ephemeral: &[u8; 32],
+    target_ephemeral: &[u8; 32],
+) -> Vec<u8> {
+    let mut out = b"meshlink/pair/v1".to_vec();
+    push_field(&mut out, controller_id.as_bytes());
+    push_field(&mut out, target_id.as_bytes());
+    push_field(&mut out, nonce);
+    push_field(&mut out, controller_signing);
+    push_field(&mut out, target_signing);
+    push_field(&mut out, controller_ephemeral);
+    push_field(&mut out, target_ephemeral);
+    out
+}
+
+/// Canonical bytes the controller signs on reconnect.
+#[must_use]
+pub fn auth_transcript(
+    controller_id: &str,
+    target_id: &str,
+    challenge: &[u8],
+    controller_ephemeral: &[u8; 32],
+    target_ephemeral: &[u8; 32],
+) -> Vec<u8> {
+    let mut out = b"meshlink/auth/v1".to_vec();
+    push_field(&mut out, controller_id.as_bytes());
+    push_field(&mut out, target_id.as_bytes());
+    push_field(&mut out, challenge);
+    push_field(&mut out, controller_ephemeral);
+    push_field(&mut out, target_ephemeral);
+    out
+}
+
+fn push_field(out: &mut Vec<u8>, value: &[u8]) {
+    out.extend_from_slice(
+        &u32::try_from(value.len())
+            .expect("field length fits in u32")
+            .to_le_bytes(),
+    );
+    out.extend_from_slice(value);
+}
+
 fn nonce_for(sequence: u64) -> [u8; NONCE_LEN] {
     let mut nonce = [0_u8; NONCE_LEN];
     nonce[4..].copy_from_slice(&sequence.to_le_bytes());
@@ -419,6 +497,30 @@ mod tests {
 
     fn hex(bytes: &[u8]) -> String {
         hex::encode(bytes)
+    }
+
+    #[test]
+    fn transcripts_are_length_prefixed() {
+        let a = pair_transcript("ab", "cd", b"n", &[1; 32], &[2; 32], &[3; 32], &[4; 32]);
+        let b = pair_transcript("a", "bcd", b"n", &[1; 32], &[2; 32], &[3; 32], &[4; 32]);
+        assert_ne!(a, b);
+        assert!(a.starts_with(b"meshlink/pair/v1"));
+        assert_ne!(
+            auth_transcript("a", "b", b"c", &[1; 32], &[2; 32]),
+            auth_transcript("a", "b", b"d", &[1; 32], &[2; 32])
+        );
+    }
+
+    #[test]
+    fn public_identity_roundtrip() {
+        let identity = Identity::from_seed(&[5_u8; 32]);
+        let public = identity.public();
+        let bytes = public.to_bytes();
+        assert_eq!(PublicIdentity::from_bytes(&bytes).expect("decode"), public);
+        assert_eq!(
+            PublicIdentity::from_bytes(&[0_u8; 3]),
+            Err(CryptoError::BadKey)
+        );
     }
 
     #[test]

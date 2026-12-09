@@ -25,3 +25,21 @@ struct VectorTests {
         data.map { String(format: "%02x", $0) }.joined()
     }
 }
+
+struct PairingCodeTests {
+    @Test func matchesRustVector() {
+        let code = PairingCode(
+            fingerprint: Data([0, 1, 2, 3, 4, 5, 6, 7]),
+            nonce: Data([9, 10, 11, 12, 13, 14]),
+            flags: 3
+        )
+        let encoded = code.encoded()
+        let hex = encoded.map { String(format: "%02x", $0) }.joined()
+        #expect(hex == "0001020304050607090a0b0c0d0e0103e67e247e")
+        #expect(PairingCode(bytes: encoded) == code)
+
+        var tampered = encoded
+        tampered[2] ^= 0x40
+        #expect(PairingCode(bytes: tampered) == nil)
+    }
+}

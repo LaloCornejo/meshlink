@@ -92,3 +92,67 @@ public struct Peer: Equatable, Sendable, Identifiable {
         return 5
     }
 }
+
+// MARK: - Pairing payload
+
+/// The 20 bytes behind the pairing ceremony.
+public struct PairingCode: Equatable, Sendable {
+    public let fingerprint: Data
+    public let nonce: Data
+    public let version: UInt8
+    public let flags: UInt8
+
+    public init(fingerprint: Data, nonce: Data, flags: UInt8) {
+        precondition(fingerprint.count == 8, "fingerprint must be 8 bytes")
+        precondition(nonce.count == 6, "nonce must be 6 bytes")
+        self.fingerprint = fingerprint
+        self.nonce = nonce
+        self.version = 1
+        self.flags = flags
+    }
+
+    public init?(bytes: Data) {
+        guard bytes.count == 20 else { return nil }
+        guard bytes[14] == 1 else { return nil }
+        let stored = UInt32(bytes[16])
+            | (UInt32(bytes[17]) << 8)
+            | (UInt32(bytes[18]) << 16)
+            | (UInt32(bytes[19]) << 24)
+        guard stored == CRC32.checksum(bytes.prefix(16)) else { return nil }
+        self.fingerprint = bytes[0 ..< 8]
+        self.nonce = bytes[8 ..< 14]
+        self.version = bytes[14]
+        self.flags = bytes[15]
+    }
+
+    public func encoded() -> Data {
+        var out = fingerprint
+        out.append(nonce)
+        out.append(version)
+        out.append(flags)
+        let checksum = CRC32.checksum(out)
+        withUnsafeBytes(of: checksum.littleEndian) { out.append(contentsOf: $0) }
+        return out
+    }
+
+    /// Base64URL without padding, as used in the QR link.
+    public var encodedBase64URL: String {
+        encoded().base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+public enum CRC32 {
+    public static func checksum(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFF_FFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0 ..< 8 {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
+            }
+        }
+        return crc ^ 0xFFFF_FFFF
+    }
+}

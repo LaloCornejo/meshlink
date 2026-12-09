@@ -3,6 +3,9 @@
 //! M0 only speaks the echo protocol so transport work can be tested before
 //! pairing and injection exist.
 
+mod pairing;
+mod store;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
@@ -23,6 +26,21 @@ enum Command {
         /// Control port.
         #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
         port: u16,
+    },
+    /// Print a pairing QR code and accept one controller.
+    Pair {
+        /// Friendly name shown to controllers.
+        #[arg(long, default_value = "meshlink target")]
+        name: String,
+        /// Control port.
+        #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
+        port: u16,
+        /// Address to put in the QR code. Detected from the default route.
+        #[arg(long)]
+        host: Option<String>,
+        /// Accept without waiting for Enter. For automated tests only.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -45,5 +63,11 @@ async fn main() -> Result<()> {
             );
             meshlink_net::run_echo_server(port).await
         }
+        Command::Pair {
+            name,
+            port,
+            host,
+            yes,
+        } => pairing::run(name, port, host, yes).await,
     }
 }

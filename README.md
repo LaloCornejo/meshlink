@@ -85,6 +85,31 @@ swift run --package-path apple meshlink-swift-probe browse --seconds 5
 swift run --package-path apple meshlink-swift-probe echo --url ws://127.0.0.1:47800
 ```
 
+## Pair a device (M1a)
+
+Terminal 1, target:
+
+```sh
+cargo run -p meshlinkd -- pair --name "Mac"
+```
+
+Scan the printed QR with the iPhone app. In the simulator, copy the
+`meshlink://pair?...` link and use "Paste a pairing link".
+
+Automated check on one machine:
+
+```sh
+cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
+cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
+```
+
+Generate the Xcode project after `brew install xcodegen`:
+
+```sh
+cd apple && xcodegen generate
+open Meshlink.xcodeproj
+```
+
 ## Design rules
 
 - LAN only in 1.0. A `Transport` trait keeps room for AWDL, BLE, and hotspot.

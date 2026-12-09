@@ -43,6 +43,17 @@ public struct PublicIdentity: Equatable, Sendable {
         self.agreement = agreement
     }
 
+    /// `signing || agreement`, 64 bytes.
+    public var bytes: Data {
+        signing + agreement
+    }
+
+    public init?(bytes: Data) {
+        guard bytes.count == 64 else { return nil }
+        self.signing = bytes[0 ..< 32]
+        self.agreement = bytes[32 ..< 64]
+    }
+
     public func verify(_ message: Data, signature: Data) -> Bool {
         guard let key = try? Curve25519.Signing.PublicKey(rawRepresentation: signing) else {
             return false
@@ -192,4 +203,68 @@ private extension UInt64 {
     var littleEndianBytes: [UInt8] {
         withUnsafeBytes(of: littleEndian) { Array($0) }
     }
+}
+
+// MARK: - Session handshake
+
+/// One side of an ephemeral X25519 exchange.
+public struct EphemeralKey {
+    private let key: Curve25519.KeyAgreement.PrivateKey
+
+    public init() {
+        self.key = Curve25519.KeyAgreement.PrivateKey()
+    }
+
+    public var publicKey: Data {
+        key.publicKey.rawRepresentation
+    }
+
+    public func agree(with peer: Data) throws -> Data {
+        let publicKey = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
+        return try key.sharedSecretFromKeyAgreement(with: publicKey).withUnsafeBytes { Data($0) }
+    }
+}
+
+/// Canonical bytes the controller signs during the first pair.
+public func pairTranscript(
+    controllerID: String,
+    targetID: String,
+    nonce: Data,
+    controllerSigning: Data,
+    targetSigning: Data,
+    controllerEphemeral: Data,
+    targetEphemeral: Data
+) -> Data {
+    var out = Data("meshlink/pair/v1".utf8)
+    pushField(&out, Data(controllerID.utf8))
+    pushField(&out, Data(targetID.utf8))
+    pushField(&out, nonce)
+    pushField(&out, controllerSigning)
+    pushField(&out, targetSigning)
+    pushField(&out, controllerEphemeral)
+    pushField(&out, targetEphemeral)
+    return out
+}
+
+/// Canonical bytes the controller signs on reconnect.
+public func authTranscript(
+    controllerID: String,
+    targetID: String,
+    challenge: Data,
+    controllerEphemeral: Data,
+    targetEphemeral: Data
+) -> Data {
+    var out = Data("meshlink/auth/v1".utf8)
+    pushField(&out, Data(controllerID.utf8))
+    pushField(&out, Data(targetID.utf8))
+    pushField(&out, challenge)
+    pushField(&out, controllerEphemeral)
+    pushField(&out, targetEphemeral)
+    return out
+}
+
+private func pushField(_ out: inout Data, _ value: Data) {
+    var length = UInt32(value.count).littleEndian
+    withUnsafeBytes(of: &length) { out.append(contentsOf: $0) }
+    out.append(value)
 }
