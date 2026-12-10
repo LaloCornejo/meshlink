@@ -1,0 +1,42 @@
+# meshlink
+
+## What it is
+
+meshlink shares one keyboard, mouse, and clipboard across a Mac, a Windows PC,
+an iPhone, and an iPad over LAN or Tailscale. Devices pair with a scanned code
+and a six-digit SAS. No cloud account.
+
+## Surfaces
+
+- **macOS app** — Swift/SwiftUI. This surface. Acts as a target, shows the
+  discovered devices, and arranges which screen edge leads to which neighbor.
+- **iOS/iPadOS app** — Swift/SwiftUI, built with xtool. Controller only.
+- **Windows client** — Rust `meshlinkd`. Target and edge controller.
+
+The Mac app does not embed the Rust daemon. Rust ships on Windows only.
+
+## Users
+
+One person with two desktops and two Apple mobile devices on the same desk.
+They switch machines many times an hour. They notice latency, stuck modifiers,
+and anything that makes the desk feel unlike one computer.
+
+## Jobs
+
+1. Pair a nearby device without reading an IP address.
+2. See what is connected, and what needs a permission.
+3. Place screens on a canvas so edges match the physical desk.
+4. Cross an edge and keep typing on the other machine.
+5. Recover from a stuck key, a sleep, or a dropped link without a reboot.
+
+## Truth
+
+- Discovery, the pairing code, and the sealed session exist and are verified.
+- Edge forwarding is the current milestone.
+- The Mac canvas is layout and inspection first; the forwarding engine follows.
+
+## Non-goals
+
+- Remote desktop over the internet.
+- Accounts, sync services, telemetry.
+- Decorative dashboards, fake metrics, or demo data presented as real.

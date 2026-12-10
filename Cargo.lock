@@ -1716,6 +1716,7 @@ dependencies = [
  "foreign-types",
  "libc",
  "meshlink-proto",
+ "tokio",
  "windows 0.101.0",
 ]
 
@@ -1794,6 +1795,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

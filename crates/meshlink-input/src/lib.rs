@@ -17,6 +17,50 @@ pub mod windows;
 #[cfg(target_os = "windows")]
 pub use windows::{accessibility_trusted, displays, open_accessibility_settings, Injector};
 
+/// One captured input event for the edge controller.
+#[derive(Debug, Clone, Copy)]
+pub enum EdgeEvent {
+    /// The pointer crossed into the neighbor; y is normalized.
+    Enter {
+        y: f64,
+    },
+    /// Pointer position on the neighbor, normalized.
+    Move {
+        x: f64,
+        y: f64,
+    },
+    Button {
+        button: u8,
+        down: bool,
+    },
+    Scroll {
+        dx: i64,
+        dy: i64,
+    },
+    Key {
+        usage: u16,
+        down: bool,
+    },
+    /// The pointer returned locally; release everything held remotely.
+    Exit,
+    /// Emergency hotkey; release everything and stay local.
+    ReleaseAll,
+}
+
+/// Which local screen edge leads to the neighbor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EdgeSide {
+    Left,
+    Right,
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::start_edge_capture;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub use stub::start_edge_capture;
+#[cfg(target_os = "windows")]
+pub use windows::start_edge_capture;
+
 /// Injection backends this build can use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
@@ -98,6 +142,18 @@ mod stub {
     }
 
     pub fn open_accessibility_settings() {}
+
+    pub fn start_edge_capture(
+        _side: crate::EdgeSide,
+        _width: f64,
+        _height: f64,
+        _sender: tokio::sync::mpsc::UnboundedSender<crate::EdgeEvent>,
+    ) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "edge capture needs macOS or Windows",
+        ))
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

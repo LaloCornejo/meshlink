@@ -3,6 +3,7 @@
 //! M0 only speaks the echo protocol so transport work can be tested before
 //! pairing and injection exist.
 
+mod pair_client;
 mod pairing;
 mod store;
 mod target;
@@ -39,6 +40,16 @@ enum Command {
     },
     /// Print local state and permissions.
     Doctor,
+    /// Pair with another daemon using its meshlink:// link.
+    PairClient {
+        #[arg(long)]
+        link: String,
+        #[arg(long, default_value = "Mac")]
+        name: String,
+        /// Skip the local Enter prompt.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Print a pairing QR code and accept one controller.
     Pair {
         /// Friendly name shown to controllers.
@@ -125,6 +136,7 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::PairClient { link, name, yes } => pair_client::run(&link, &name, yes).await,
         Command::Pair {
             name,
             port,

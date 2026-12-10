@@ -373,6 +373,324 @@ pub const fn keycode(usage: u16) -> Option<u16> {
     })
 }
 
+// MARK: - Edge capture
+
+use crate::{EdgeEvent, EdgeSide};
+use core_foundation::runloop::CFRunLoop;
+use core_graphics::event::{
+    CGEventTap, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CallbackResult, EventField,
+};
+use std::cell::Cell;
+use tokio::sync::mpsc::UnboundedSender;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGWarpMouseCursorPosition(new_cursor_position: CGPoint) -> i32;
+}
+
+fn warp_cursor(x: f64, y: f64) {
+    unsafe {
+        CGWarpMouseCursorPosition(CGPoint::new(x, y));
+    }
+}
+
+fn keycode_of(event: &core_graphics::event::CGEvent) -> u16 {
+    u16::try_from(event.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE))
+        .unwrap_or(0xFFFF)
+}
+
+/// Install an active event tap that forwards input while the pointer is on the
+/// neighbor and suppresses it locally.
+///
+/// `Ctrl+Option+Esc` releases everything and stays local.
+#[allow(clippy::too_many_lines, clippy::if_not_else)]
+pub fn start_edge_capture(
+    side: EdgeSide,
+    width: f64,
+    height: f64,
+    sender: UnboundedSender<EdgeEvent>,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("meshlink-edge".to_owned())
+        .spawn(move || {
+            let remote = Cell::new(false);
+            let vx = Cell::new(0.0_f64);
+            let vy = Cell::new(0.5_f64);
+
+            let events = vec![
+                CGEventType::MouseMoved,
+                CGEventType::LeftMouseDragged,
+                CGEventType::RightMouseDragged,
+                CGEventType::OtherMouseDragged,
+                CGEventType::LeftMouseDown,
+                CGEventType::LeftMouseUp,
+                CGEventType::RightMouseDown,
+                CGEventType::RightMouseUp,
+                CGEventType::OtherMouseDown,
+                CGEventType::OtherMouseUp,
+                CGEventType::ScrollWheel,
+                CGEventType::KeyDown,
+                CGEventType::KeyUp,
+                CGEventType::FlagsChanged,
+            ];
+
+            let result = CGEventTap::with_enabled(
+                CGEventTapLocation::HID,
+                CGEventTapPlacement::HeadInsertEventTap,
+                CGEventTapOptions::Default,
+                events,
+                move |_proxy: CGEventTapProxy,
+                      kind: CGEventType,
+                      event: &core_graphics::event::CGEvent| {
+                    let point = event.location();
+                    match kind {
+                        CGEventType::MouseMoved
+                        | CGEventType::LeftMouseDragged
+                        | CGEventType::RightMouseDragged
+                        | CGEventType::OtherMouseDragged => {
+                            if !remote.get() {
+                                let at_edge = match side {
+                                    EdgeSide::Left => point.x <= 2.0,
+                                    EdgeSide::Right => point.x >= width - 2.0,
+                                };
+                                if at_edge {
+                                    remote.set(true);
+                                    vx.set(0.0);
+                                    vy.set((point.y / height).clamp(0.0, 1.0));
+                                    let _ = sender.send(EdgeEvent::Enter { y: vy.get() });
+                                    return CallbackResult::Drop;
+                                }
+                                CallbackResult::Keep
+                            } else {
+                                let dx = i32::try_from(
+                                    event.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_X),
+                                )
+                                .unwrap_or(0);
+                                let dy = i32::try_from(
+                                    event.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y),
+                                )
+                                .unwrap_or(0);
+                                let next = vx.get() + f64::from(dx) / width;
+                                if next <= 0.0 {
+                                    remote.set(false);
+                                    let local_x = match side {
+                                        EdgeSide::Left => 4.0,
+                                        EdgeSide::Right => width - 4.0,
+                                    };
+                                    warp_cursor(local_x, vy.get() * height);
+                                    let _ = sender.send(EdgeEvent::Exit);
+                                    return CallbackResult::Drop;
+                                }
+                                vx.set(next.clamp(0.0, 1.0));
+                                vy.set((vy.get() + f64::from(dy) / height).clamp(0.0, 1.0));
+                                let _ = sender.send(EdgeEvent::Move {
+                                    x: vx.get(),
+                                    y: vy.get(),
+                                });
+                                CallbackResult::Drop
+                            }
+                        }
+                        CGEventType::LeftMouseDown
+                        | CGEventType::LeftMouseUp
+                        | CGEventType::RightMouseDown
+                        | CGEventType::RightMouseUp
+                        | CGEventType::OtherMouseDown
+                        | CGEventType::OtherMouseUp => {
+                            if remote.get() {
+                                let button = match kind {
+                                    CGEventType::LeftMouseDown | CGEventType::LeftMouseUp => 0,
+                                    CGEventType::RightMouseDown | CGEventType::RightMouseUp => 1,
+                                    _ => 2,
+                                };
+                                let down = matches!(
+                                    kind,
+                                    CGEventType::LeftMouseDown
+                                        | CGEventType::RightMouseDown
+                                        | CGEventType::OtherMouseDown
+                                );
+                                let _ = sender.send(EdgeEvent::Button { button, down });
+                                CallbackResult::Drop
+                            } else {
+                                CallbackResult::Keep
+                            }
+                        }
+                        CGEventType::ScrollWheel => {
+                            if remote.get() {
+                                let dy = event.get_integer_value_field(
+                                    EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_1,
+                                );
+                                let _ = sender.send(EdgeEvent::Scroll { dx: 0, dy: -dy });
+                                CallbackResult::Drop
+                            } else {
+                                CallbackResult::Keep
+                            }
+                        }
+                        CGEventType::KeyDown => {
+                            let code = keycode_of(event);
+                            let flags = event.get_flags();
+                            let chord = flags.contains(CGEventFlags::CGEventFlagControl)
+                                && flags.contains(CGEventFlags::CGEventFlagAlternate);
+                            if remote.get() && chord && code == 0x35 {
+                                remote.set(false);
+                                let local_x = match side {
+                                    EdgeSide::Left => 4.0,
+                                    EdgeSide::Right => width - 4.0,
+                                };
+                                warp_cursor(local_x, vy.get() * height);
+                                let _ = sender.send(EdgeEvent::ReleaseAll);
+                                return CallbackResult::Drop;
+                            }
+                            if remote.get() {
+                                if let Some(usage) = hid_usage(code) {
+                                    let _ = sender.send(EdgeEvent::Key { usage, down: true });
+                                }
+                                CallbackResult::Drop
+                            } else {
+                                CallbackResult::Keep
+                            }
+                        }
+                        CGEventType::KeyUp => {
+                            if remote.get() {
+                                let code = keycode_of(event);
+                                if let Some(usage) = hid_usage(code) {
+                                    let _ = sender.send(EdgeEvent::Key { usage, down: false });
+                                }
+                                CallbackResult::Drop
+                            } else {
+                                CallbackResult::Keep
+                            }
+                        }
+                        CGEventType::FlagsChanged => {
+                            if remote.get() {
+                                let code = keycode_of(event);
+                                let flags = event.get_flags();
+                                let (usage, down) = match code {
+                                    0x37 | 0x36 => {
+                                        (0xE3, flags.contains(CGEventFlags::CGEventFlagCommand))
+                                    }
+                                    0x38 | 0x3C => {
+                                        (0xE1, flags.contains(CGEventFlags::CGEventFlagShift))
+                                    }
+                                    0x3A | 0x3D => {
+                                        (0xE2, flags.contains(CGEventFlags::CGEventFlagAlternate))
+                                    }
+                                    0x3B | 0x3E => {
+                                        (0xE0, flags.contains(CGEventFlags::CGEventFlagControl))
+                                    }
+                                    0x39 => (0x39, true),
+                                    _ => (0, false),
+                                };
+                                if usage != 0 {
+                                    let _ = sender.send(EdgeEvent::Key { usage, down });
+                                }
+                                CallbackResult::Drop
+                            } else {
+                                CallbackResult::Keep
+                            }
+                        }
+                        _ => CallbackResult::Keep,
+                    }
+                },
+                CFRunLoop::run_current,
+            );
+
+            if result.is_err() {
+                eprintln!("event tap could not be installed; grant Accessibility");
+            }
+        })?;
+    Ok(())
+}
+
+/// Reverse map from macOS key code to HID usage for the common keys.
+#[must_use]
+pub const fn hid_usage(keycode: u16) -> Option<u16> {
+    Some(match keycode {
+        0x00 => 0x04,
+        0x0B => 0x05,
+        0x08 => 0x06,
+        0x02 => 0x07,
+        0x0E => 0x08,
+        0x03 => 0x09,
+        0x05 => 0x0A,
+        0x04 => 0x0B,
+        0x22 => 0x0C,
+        0x26 => 0x0D,
+        0x28 => 0x0E,
+        0x25 => 0x0F,
+        0x2E => 0x10,
+        0x2D => 0x11,
+        0x1F => 0x12,
+        0x23 => 0x13,
+        0x0C => 0x14,
+        0x0F => 0x15,
+        0x01 => 0x16,
+        0x11 => 0x17,
+        0x20 => 0x18,
+        0x09 => 0x19,
+        0x0D => 0x1A,
+        0x07 => 0x1B,
+        0x10 => 0x1C,
+        0x06 => 0x1D,
+        0x12 => 0x1E,
+        0x13 => 0x1F,
+        0x14 => 0x20,
+        0x15 => 0x21,
+        0x17 => 0x22,
+        0x16 => 0x23,
+        0x1A => 0x24,
+        0x1C => 0x25,
+        0x19 => 0x26,
+        0x1D => 0x27,
+        0x24 => 0x28,
+        0x35 => 0x29,
+        0x33 => 0x2A,
+        0x30 => 0x2B,
+        0x31 => 0x2C,
+        0x1B => 0x2D,
+        0x18 => 0x2E,
+        0x21 => 0x2F,
+        0x1E => 0x30,
+        0x2A => 0x31,
+        0x29 => 0x33,
+        0x27 => 0x34,
+        0x32 => 0x35,
+        0x2B => 0x36,
+        0x2F => 0x37,
+        0x2C => 0x38,
+        0x39 => 0x39,
+        0x7A => 0x3A,
+        0x78 => 0x3B,
+        0x63 => 0x3C,
+        0x76 => 0x3D,
+        0x60 => 0x3E,
+        0x61 => 0x3F,
+        0x62 => 0x40,
+        0x64 => 0x41,
+        0x65 => 0x42,
+        0x6D => 0x43,
+        0x67 => 0x44,
+        0x6F => 0x45,
+        0x73 => 0x4A,
+        0x74 => 0x4B,
+        0x75 => 0x4C,
+        0x77 => 0x4D,
+        0x79 => 0x4E,
+        0x7C => 0x4F,
+        0x7B => 0x50,
+        0x7D => 0x51,
+        0x7E => 0x52,
+        0x3B => 0xE0,
+        0x38 => 0xE1,
+        0x3A => 0xE2,
+        0x37 => 0xE3,
+        0x3E => 0xE4,
+        0x3C => 0xE5,
+        0x3D => 0xE6,
+        0x36 => 0xE7,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

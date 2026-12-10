@@ -1,0 +1,61 @@
+name: MeshlinkMac
+
+options:
+  bundleIdPrefix: com.lalocornejo
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+packages:
+  MeshlinkKit:
+    path: ..
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    # The free-team development certificate expires every seven days.
+    # Ad-hoc signing keeps the local Mac app runnable without a renewal.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  MeshlinkMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+    dependencies:
+      - package: MeshlinkKit
+        product: MeshlinkKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lalocornejo.meshlink.mac
+        PRODUCT_NAME: meshlink
+        ENABLE_HARDENED_RUNTIME: NO
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: meshlink
+        LSApplicationCategoryType: public.app-category.utilities
+        LSMinimumSystemVersion: "15.0"
+        NSLocalNetworkUsageDescription: meshlink finds your other devices on this network.
+        NSBonjourServices:
+          - _meshlink._tcp
+        NSCameraUsageDescription: meshlink uses the camera to scan a pairing code.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSHighResolutionCapable: true
+
+schemes:
+  MeshlinkMac:
+    build:
+      targets:
+        MeshlinkMac: all
+    run:
+      config: Debug

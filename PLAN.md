@@ -411,7 +411,8 @@ Nothing else starts until this plan is confirmed.
 - Device test passed on 2026-12-10: iPhone 15 (iOS 27.3), xtool build, pairing and sealed session over Tailscale, trackpad, keyboard, file transfer, 5 s keepalive, idle-sleep off. Firewall rule requires the ad-hoc-signed daemon.
 - Windows runtime verified on 2026-12-10: pairing over LAN, cursor, keyboard, and mouse from the iPhone. ffmpeg is absent on the PC, so capture stays MJPEG there.
 - M4 contract written in `docs/edge-switching.md`: daemon pairing, macOS tap, Windows hooks, layout, leases, staged M4a/M4b/M4c.
-- Pending: edge switching implementation, in-app viewer, multi-monitor, packaging.
+- Mac client M7a: native SwiftUI app in `apple/mac/` — Observatory visual world, freeform screen docking canvas, layout persistence, Bonjour discovery, local Ed25519 identity, permission status. The Mac app supersedes the Tauri shell on macOS.
+- Pending: Swift Mac target engine (M7b), edge forwarding, in-app viewer, multi-monitor, packaging.
 
 ### M1b — in progress
 

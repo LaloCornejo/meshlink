@@ -7,7 +7,11 @@ working.
 
 ## 1. Topology
 
-Each desktop runs one daemon with two roles:
+On macOS the edge controller is the native Swift app in `apple/mac/`. The Rust
+daemon serves Windows only. The wire contract is shared, so the two
+implementations interoperate.
+
+Each desktop runs one process with two roles:
 
 - **Target**: advertises, accepts controllers, injects input. Already built.
 - **Edge controller**: dials the neighbor, authenticates, captures local input,
@@ -41,6 +45,10 @@ public keys.
 ```
 meshlinkd edge --neighbor 192.168.100.19:47800 --edge right
 ```
+
+macOS builds the same flow into the SwiftUI app: the arrangement canvas owns
+the layout, and the app runs the capture tap. `meshlinkd edge` is the Windows
+entry point.
 
 Flow: load identity and target, connect WebSocket, authenticate with the
 challenge/response, derive session keys, request a lease, then start capture.

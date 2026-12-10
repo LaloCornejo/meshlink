@@ -264,3 +264,16 @@ mod tests {
         assert!(!extended(0x04));
     }
 }
+
+/// Edge capture arrives with the low-level hooks in M4b.
+pub fn start_edge_capture(
+    _side: crate::EdgeSide,
+    _width: f64,
+    _height: f64,
+    _sender: tokio::sync::mpsc::UnboundedSender<crate::EdgeEvent>,
+) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Windows edge capture is not implemented yet",
+    ))
+}

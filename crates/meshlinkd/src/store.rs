@@ -100,3 +100,29 @@ fn restrict(path: &std::path::Path) -> Result<()> {
 fn restrict(_path: &std::path::Path) -> Result<()> {
     Ok(())
 }
+
+/// The target this daemon paired with for edge control.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TargetRecord {
+    pub device_id: String,
+    pub name: String,
+    pub signing: String,
+    pub agreement: String,
+    pub url: String,
+}
+
+pub fn save_target(target: &TargetRecord) -> Result<()> {
+    let path = data_dir()?.join("target.json");
+    let bytes = serde_json::to_vec_pretty(target)?;
+    fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))?;
+    restrict(&path)?;
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub fn load_target() -> Result<TargetRecord> {
+    let path = data_dir()?.join("target.json");
+    let bytes = fs::read(&path)
+        .with_context(|| format!("read {}; run pair-client first", path.display()))?;
+    Ok(serde_json::from_slice(&bytes)?)
+}

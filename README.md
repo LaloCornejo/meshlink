@@ -13,17 +13,22 @@ Working prototype, 2026-12-10.
 - Pairing with a scanned QR and a six-digit SAS.
 - Trackpad, clicks, scroll, on-screen keyboard, hardware keyboard, and file transfer.
 - Sealed control frames and UDP input, with a 5 s keepalive and idle-sleep guard.
-- The iOS app builds with xtool; the Mac and PC targets run `meshlinkd`.
+- The iOS app builds with xtool; the PC target runs `meshlinkd`.
+- A native SwiftUI Mac app now owns the Mac side: discovery, device identity,
+  and a freeform edge arrangement canvas. The Swift target engine replaces the
+  Rust daemon on macOS next; Rust stays for Windows.
 
-Remaining: cursor edge switching, in-app screen viewer, multi-monitor, Windows
-H.264, packaging, and the ATS development exception. See `PLAN.md`.
+Remaining: Swift Mac target engine, edge forwarding, in-app screen viewer,
+multi-monitor, Windows H.264, packaging, and the ATS development exception.
+See `PLAN.md`.
 
 ## Layout
 
 ```
 crates/            Rust workspace: protocol, crypto, net, input, capture
 apps/desktop/      Tauri v2 desktop shell (M1)
-apple/             Swift package: MeshlinkKit, iOS app, probes
+apple/             Swift package: MeshlinkKit, iOS app, native Mac app, probes
+apple/mac/         SwiftUI Mac client: arrangement canvas, discovery
 docs/              protocol, pairing, ADRs
 tools/probe/       transport probe
 ```
@@ -51,6 +56,17 @@ Swift:
 ```sh
 swift test --package-path apple
 ```
+
+Mac app:
+
+```sh
+cd apple/mac
+xcodegen generate
+xcodebuild -project MeshlinkMac.xcodeproj -scheme MeshlinkMac -configuration Debug build
+```
+
+The Mac app is ad-hoc signed because the free-team certificate expires weekly.
+XcodeGen regenerates `Support/Info.plist` and the project; both are ignored.
 
 Desktop icon, when the artwork changes:
 
