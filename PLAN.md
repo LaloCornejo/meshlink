@@ -406,7 +406,8 @@ Nothing else starts until this plan is confirmed.
 - iOS: toolbar menu for clipboard push/pull and the file importer.
 - Verified: clipboard round-trip on the Mac, and a file transfer with matching SHA-256.
 - Screen view M6a: monitor capture, JPEG encoding, 16-byte media headers, sealed fragments over UDP, replay window, and a probe viewer. Verified at 2048x1280.
-- Pending: in-app viewer, hardware H.264, text verification on hardware, and the iOS device test.
+- Screen view M6b: hardware H.264 through ffmpeg's `h264_videotoolbox`, raw Annex-B stream, sealed fragments, probe capture. Verified: 978 KB in 6 s, valid 2048x1280 H.264.
+- Pending: in-app viewer, adaptive bitrate, text verification on hardware, and the iOS device test.
 
 ### M1b — in progress
 

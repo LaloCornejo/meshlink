@@ -275,6 +275,12 @@ pub struct FileDone {
 pub struct VideoStart {
     pub fps: u8,
     pub quality: u8,
+    #[serde(default = "default_video_codec")]
+    pub codec: String,
+}
+
+fn default_video_codec() -> String {
+    "mjpeg".to_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

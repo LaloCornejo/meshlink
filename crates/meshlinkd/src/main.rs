@@ -97,6 +97,14 @@ async fn main() -> Result<()> {
                 }
             );
             println!(
+                "ffmpeg       {}",
+                if meshlink_capture::ffmpeg_available() {
+                    "available"
+                } else {
+                    "missing"
+                }
+            );
+            println!(
                 "screen       {}",
                 if meshlink_capture::screen_recording_trusted() {
                     "granted"

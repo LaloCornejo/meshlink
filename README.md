@@ -110,7 +110,16 @@ cargo run -p meshlink-probe -- view --frames 3 --out /tmp/meshlink-frames
 ```
 
 The target needs Screen Recording permission. The probe saves JPEG frames and
-prints their size. H.264 and an in-app viewer come in M6b.
+prints their size.
+
+Hardware H.264, which needs ffmpeg with `h264_videotoolbox`:
+
+```sh
+cargo run -p meshlink-probe -- view --codec h264 --seconds 6 --out /tmp/meshlink-h264
+ffprobe /tmp/meshlink-h264/stream.h264
+```
+
+An in-app viewer is still pending.
 
 ## Clipboard and files (M5)
 

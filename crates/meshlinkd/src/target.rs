@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -429,8 +429,15 @@ where
                     let key = session.media_s2c;
                     let fps = video.fps.clamp(1, 30);
                     let quality = video.quality.clamp(10, 90);
-                    println!("video started at {fps} fps, quality {quality}");
-                    tokio::spawn(video_loop(socket, source, key, fps, quality, stop));
+                    println!(
+                        "video started at {fps} fps, quality {quality}, codec {}",
+                        video.codec
+                    );
+                    if video.codec.eq_ignore_ascii_case("h264") {
+                        tokio::spawn(h264_loop(socket, source, key, fps, quality, stop));
+                    } else {
+                        tokio::spawn(video_loop(socket, source, key, fps, quality, stop));
+                    }
                 } else {
                     meshlink_capture::request_screen_recording();
                     control
@@ -458,6 +465,83 @@ where
             }
         }
     }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+async fn h264_loop(
+    socket: Arc<UdpSocket>,
+    last_source: Arc<Mutex<Option<SocketAddr>>>,
+    key: [u8; 32],
+    fps: u8,
+    quality: u8,
+    stop: Arc<AtomicBool>,
+) {
+    let bitrate = u32::from(quality) * 60;
+    let (mut child, stdout) = match meshlink_capture::start_h264(fps, bitrate) {
+        Ok(pair) => pair,
+        Err(error) => {
+            println!("cannot start h264: {error:#}");
+            return;
+        }
+    };
+
+    let (sender, mut receiver) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut buffer = vec![0_u8; 8192];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(count) => {
+                    if sender.blocking_send(buffer[..count].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let sealer = MediaSealer::new(&key);
+    let mut sequence = 1_u32;
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        match tokio::time::timeout(Duration::from_millis(200), receiver.recv()).await {
+            Ok(Some(chunk)) => {
+                let address = *last_source.lock().expect("last source");
+                if let Some(address) = address {
+                    let timestamp = now_ms_u32();
+                    let mut offset = 0_usize;
+                    while offset < chunk.len() {
+                        let end = (offset + MAX_MEDIA_FRAGMENT).min(chunk.len());
+                        let last = end == chunk.len();
+                        let header = MediaHeader {
+                            kind: 1,
+                            flags: if last { MEDIA_FLAG_LAST } else { 0 },
+                            sequence,
+                            timestamp_ms: timestamp,
+                            length: u16::try_from(end - offset).expect("fragment length"),
+                        };
+                        if let Ok(datagram) = sealer.seal(&header, &chunk[offset..end]) {
+                            let _ = socket.send_to(&datagram, address).await;
+                        }
+                        sequence = sequence.wrapping_add(1);
+                        if sequence == 0 {
+                            sequence = 1;
+                        }
+                        offset = end;
+                    }
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {}
+        }
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    println!("h264 stopped");
 }
 
 #[allow(clippy::cast_possible_truncation)]

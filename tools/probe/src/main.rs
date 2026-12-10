@@ -57,6 +57,10 @@ enum Command {
     View {
         #[arg(long, default_value_t = 3)]
         frames: u32,
+        #[arg(long, default_value_t = 3)]
+        seconds: u64,
+        #[arg(long, default_value = "mjpeg")]
+        codec: String,
         #[arg(long, default_value = "/tmp/meshlink-frames")]
         out: std::path::PathBuf,
     },
@@ -126,7 +130,12 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Clipboard { get, text } => clipboard::run(get, text).await,
-        Command::View { frames, out } => view::run(frames, &out).await,
+        Command::View {
+            frames,
+            seconds,
+            codec,
+            out,
+        } => view::run(frames, seconds, &codec, &out).await,
         Command::File { path } => file::run(&path).await,
         Command::Input { text, sweep } => input::run(&text, sweep).await,
         Command::Session { pings } => session::run(pings).await,
