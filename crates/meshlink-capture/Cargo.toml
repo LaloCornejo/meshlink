@@ -7,3 +7,10 @@ license.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+image = { version = "0.25.9", features = ["jpeg"] }
+xcap = "0.9.11"
+
+[dependencies]
+anyhow.workspace = true

@@ -165,6 +165,9 @@ sequence.
 
 ## 5. Media datagrams
 
+The header is 16 bytes. Fragment payloads are at most 1,200 bytes. MJPEG uses
+kind 0. Each fragment is sealed independently with the media key.
+
 Reserved for M6. Same port, stream 1, separate key `k_media_s2c`.
 
 ```

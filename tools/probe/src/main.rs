@@ -11,6 +11,7 @@ mod input;
 mod pair;
 mod session;
 mod store;
+mod view;
 
 use std::time::Duration;
 
@@ -51,6 +52,13 @@ enum Command {
         get: bool,
         #[arg(long)]
         text: Option<String>,
+    },
+    /// Request MJPEG frames from the paired target.
+    View {
+        #[arg(long, default_value_t = 3)]
+        frames: u32,
+        #[arg(long, default_value = "/tmp/meshlink-frames")]
+        out: std::path::PathBuf,
     },
     /// Send a file to the paired target.
     File {
@@ -118,6 +126,7 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Clipboard { get, text } => clipboard::run(get, text).await,
+        Command::View { frames, out } => view::run(frames, &out).await,
         Command::File { path } => file::run(&path).await,
         Command::Input { text, sweep } => input::run(&text, sweep).await,
         Command::Session { pings } => session::run(pings).await,

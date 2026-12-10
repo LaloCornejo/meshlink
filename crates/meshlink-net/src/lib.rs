@@ -5,6 +5,7 @@
 //! but it will slot into the same `Peer` and listener types.
 
 pub mod input;
+pub mod media;
 pub mod session;
 
 use std::collections::{BTreeMap, HashMap};

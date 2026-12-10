@@ -6,9 +6,11 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
@@ -17,10 +19,12 @@ use futures_util::StreamExt;
 use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, Identity, PublicIdentity};
 use meshlink_input::{accessibility_trusted, Injector};
 use meshlink_net::input::InputOpener;
+use meshlink_net::media::MediaSealer;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
     AuthChallenge, AuthOk, ClipboardData, ControlMessage, ErrorMsg, FileAccept, FileDone, HelloOk,
-    InputKind, LeaseGrant, Pong, PROTOCOL_VERSION,
+    InputKind, LeaseGrant, MediaHeader, Pong, MAX_MEDIA_FRAGMENT, MEDIA_FLAG_LAST,
+    PROTOCOL_VERSION,
 };
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -39,10 +43,18 @@ pub async fn run(name: String, port: u16) -> Result<()> {
         .await
         .with_context(|| format!("bind tcp {port}"))?;
 
+    let udp = Arc::new(
+        UdpSocket::bind(("0.0.0.0", meshlink_proto::DATA_PORT))
+            .await
+            .with_context(|| format!("bind udp {}", meshlink_proto::DATA_PORT))?,
+    );
+    let last_source: Arc<Mutex<Option<SocketAddr>>> = Arc::new(Mutex::new(None));
     let udp_active = Arc::clone(&active_input);
     let udp_injector = Arc::clone(&injector);
+    let udp_socket = Arc::clone(&udp);
+    let udp_source = Arc::clone(&last_source);
     tokio::spawn(async move {
-        if let Err(error) = udp_loop(udp_active, udp_injector).await {
+        if let Err(error) = udp_loop(udp_socket, udp_active, udp_injector, udp_source).await {
             eprintln!("UDP input stopped: {error:#}");
         }
     });
@@ -60,6 +72,11 @@ pub async fn run(name: String, port: u16) -> Result<()> {
         println!("  accessibility: MISSING");
         println!("  add this binary in System Settings > Privacy & Security > Accessibility");
     }
+    if meshlink_capture::screen_recording_trusted() {
+        println!("  screen:        granted");
+    } else {
+        println!("  screen:        MISSING Screen Recording permission");
+    }
     println!("  pairing:     run `meshlinkd pair` to add a controller");
 
     loop {
@@ -69,6 +86,8 @@ pub async fn run(name: String, port: u16) -> Result<()> {
         let session_name = name.clone();
         let session_injector = Arc::clone(&injector);
         let session_input = Arc::clone(&active_input);
+        let session_udp = Arc::clone(&udp);
+        let session_source = Arc::clone(&last_source);
         tokio::spawn(async move {
             match handle(
                 tcp,
@@ -77,6 +96,8 @@ pub async fn run(name: String, port: u16) -> Result<()> {
                 &identity,
                 &session_injector,
                 &session_input,
+                session_udp,
+                session_source,
             )
             .await
             {
@@ -87,6 +108,7 @@ pub async fn run(name: String, port: u16) -> Result<()> {
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn handle(
     tcp: TcpStream,
     name: &str,
@@ -94,6 +116,8 @@ async fn handle(
     identity: &Identity,
     injector: &Injector,
     active_input: &Mutex<Option<InputOpener>>,
+    udp: Arc<UdpSocket>,
+    last_source: Arc<Mutex<Option<SocketAddr>>>,
 ) -> Result<()> {
     let ws = tokio_tungstenite::accept_async(tcp)
         .await
@@ -191,20 +215,31 @@ async fn handle(
     println!("authenticated {} ({})", peer.name, peer.device_id);
     *active_input.lock().expect("active input") = Some(InputOpener::new(&session.input_c2s));
     println!("input channel active");
-    let result = serve(&mut sink, &mut source, &session, &peer, injector).await;
+    let result = serve(
+        &mut sink,
+        &mut source,
+        &session,
+        &peer,
+        injector,
+        &udp,
+        &last_source,
+    )
+    .await;
     *active_input.lock().expect("active input") = None;
     println!("input channel cleared");
     result
 }
 
-async fn udp_loop(active: Arc<Mutex<Option<InputOpener>>>, injector: Arc<Injector>) -> Result<()> {
-    let socket = UdpSocket::bind(("0.0.0.0", meshlink_proto::DATA_PORT))
-        .await
-        .with_context(|| format!("bind udp {}", meshlink_proto::DATA_PORT))?;
+async fn udp_loop(
+    socket: Arc<UdpSocket>,
+    active: Arc<Mutex<Option<InputOpener>>>,
+    injector: Arc<Injector>,
+    last_source: Arc<Mutex<Option<SocketAddr>>>,
+) -> Result<()> {
     let mut buffer = [0_u8; 64];
     let mut moves = 0_u64;
     loop {
-        let (len, _) = socket.recv_from(&mut buffer).await.context("recv udp")?;
+        let (len, from) = socket.recv_from(&mut buffer).await.context("recv udp")?;
         let packet = {
             let mut guard = active.lock().expect("active input");
             guard
@@ -212,6 +247,7 @@ async fn udp_loop(active: Arc<Mutex<Option<InputOpener>>>, injector: Arc<Injecto
                 .and_then(|opener| opener.open(&buffer[..len]).ok())
         };
         if let Some(packet) = packet {
+            *last_source.lock().expect("last source") = Some(from);
             if packet.kind == InputKind::Move {
                 injector.move_pointer(u32::from(packet.display), packet.x, packet.y);
                 moves += 1;
@@ -230,6 +266,8 @@ async fn serve<Si, St>(
     session: &meshlink_crypto::SessionKeys,
     peer: &StoredPeer,
     injector: &Injector,
+    udp: &Arc<UdpSocket>,
+    last_source: &Arc<Mutex<Option<SocketAddr>>>,
 ) -> Result<()>
 where
     Si: futures_util::Sink<tokio_tungstenite::tungstenite::Message> + Unpin,
@@ -244,6 +282,7 @@ where
     let mut control = SealedControl::new(sink, source, session, Role::Target);
     let mut events = 0_u64;
     let mut transfers: HashMap<u64, Transfer> = HashMap::new();
+    let mut video_stop: Option<Arc<AtomicBool>> = None;
     loop {
         match control.recv().await {
             Ok(ControlMessage::Ping(ping)) => {
@@ -378,14 +417,117 @@ where
                         .await?;
                 }
             }
+            Ok(ControlMessage::VideoStart(video)) => {
+                if meshlink_capture::screen_recording_trusted() {
+                    if let Some(flag) = video_stop.take() {
+                        flag.store(true, Ordering::Relaxed);
+                    }
+                    let stop = Arc::new(AtomicBool::new(false));
+                    video_stop = Some(Arc::clone(&stop));
+                    let socket = Arc::clone(udp);
+                    let source = Arc::clone(last_source);
+                    let key = session.media_s2c;
+                    let fps = video.fps.clamp(1, 30);
+                    let quality = video.quality.clamp(10, 90);
+                    println!("video started at {fps} fps, quality {quality}");
+                    tokio::spawn(video_loop(socket, source, key, fps, quality, stop));
+                } else {
+                    meshlink_capture::request_screen_recording();
+                    control
+                        .send(&ControlMessage::Error(ErrorMsg {
+                            code: "permission".into(),
+                            message: "Screen Recording permission is required".into(),
+                        }))
+                        .await?;
+                }
+            }
+            Ok(ControlMessage::VideoStop(_)) => {
+                if let Some(flag) = video_stop.take() {
+                    flag.store(true, Ordering::Relaxed);
+                }
+                println!("video stopped");
+            }
             Ok(ControlMessage::LeaseRelease(_) | ControlMessage::Error(_)) => {}
             Ok(other) => println!("unhandled message: {other:?}"),
             Err(error) => {
+                if let Some(flag) = video_stop.take() {
+                    flag.store(true, Ordering::Relaxed);
+                }
                 println!("session with {} ended: {error}", peer.name);
                 return Ok(());
             }
         }
     }
+}
+
+#[allow(clippy::cast_possible_truncation)]
+async fn video_loop(
+    socket: Arc<UdpSocket>,
+    last_source: Arc<Mutex<Option<SocketAddr>>>,
+    key: [u8; 32],
+    fps: u8,
+    quality: u8,
+    stop: Arc<AtomicBool>,
+) {
+    let sealer = MediaSealer::new(&key);
+    let interval = Duration::from_millis(1000 / u64::from(fps));
+    let mut sequence = 1_u32;
+    let mut frames = 0_u64;
+
+    while !stop.load(Ordering::Relaxed) {
+        let started = Instant::now();
+        let address = *last_source.lock().expect("last source");
+        if let Some(address) = address {
+            let frame =
+                tokio::task::spawn_blocking(move || meshlink_capture::capture_jpeg(0, quality))
+                    .await;
+            match frame {
+                Ok(Ok((_width, _height, jpeg))) => {
+                    let timestamp = now_ms_u32();
+                    let mut offset = 0_usize;
+                    while offset < jpeg.len() {
+                        let end = (offset + MAX_MEDIA_FRAGMENT).min(jpeg.len());
+                        let last = end == jpeg.len();
+                        let header = MediaHeader {
+                            kind: 0,
+                            flags: if last { MEDIA_FLAG_LAST } else { 0 },
+                            sequence,
+                            timestamp_ms: timestamp,
+                            length: u16::try_from(end - offset).expect("fragment length"),
+                        };
+                        if let Ok(datagram) = sealer.seal(&header, &jpeg[offset..end]) {
+                            let _ = socket.send_to(&datagram, address).await;
+                        }
+                        sequence = sequence.wrapping_add(1);
+                        if sequence == 0 {
+                            sequence = 1;
+                        }
+                        offset = end;
+                    }
+                    frames += 1;
+                    if frames % 30 == 0 {
+                        println!("{frames} video frames sent");
+                    }
+                }
+                Ok(Err(error)) => {
+                    println!("capture failed: {error:#}");
+                    stop.store(true, Ordering::Relaxed);
+                }
+                Err(_) => {}
+            }
+        }
+        let elapsed = started.elapsed();
+        if elapsed < interval {
+            tokio::time::sleep(interval.saturating_sub(elapsed)).await;
+        }
+    }
+}
+
+fn now_ms_u32() -> u32 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| u32::try_from(duration.as_millis() & u128::from(u32::MAX)).unwrap_or(0))
+        .unwrap_or(0)
 }
 
 struct Transfer {

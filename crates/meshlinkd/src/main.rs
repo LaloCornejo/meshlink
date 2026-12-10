@@ -96,6 +96,14 @@ async fn main() -> Result<()> {
                     "MISSING: add this binary in System Settings > Privacy & Security > Accessibility"
                 }
             );
+            println!(
+                "screen       {}",
+                if meshlink_capture::screen_recording_trusted() {
+                    "granted"
+                } else {
+                    "MISSING: grant Screen Recording in System Settings"
+                }
+            );
             for display in meshlink_input::displays() {
                 println!(
                     "display {}  {}x{} at ({}, {}) primary={}",

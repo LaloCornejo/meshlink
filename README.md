@@ -103,6 +103,15 @@ cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
 cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
 ```
 
+## Screen view (M6a)
+
+```sh
+cargo run -p meshlink-probe -- view --frames 3 --out /tmp/meshlink-frames
+```
+
+The target needs Screen Recording permission. The probe saves JPEG frames and
+prints their size. H.264 and an in-app viewer come in M6b.
+
 ## Clipboard and files (M5)
 
 ```sh

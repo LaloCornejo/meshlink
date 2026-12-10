@@ -16,6 +16,7 @@ clap.workspace = true
 directories = "6"
 futures-util.workspace = true
 hex.workspace = true
+meshlink-capture = { path = "../meshlink-capture" }
 meshlink-clipboard = { path = "../meshlink-clipboard" }
 meshlink-crypto = { path = "../meshlink-crypto" }
 meshlink-input = { path = "../meshlink-input" }
