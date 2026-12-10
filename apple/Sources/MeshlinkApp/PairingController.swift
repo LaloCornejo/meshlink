@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Drives the first-pair handshake. One instance per pairing attempt.
 @MainActor
@@ -59,7 +60,7 @@ final class PairingController: ObservableObject {
             let hello = Hello(
                 proto: 1,
                 deviceID: deviceID,
-                name: "iPhone",
+                name: UIDevice.current.name,
                 capabilities: 0b11,
                 identity: publicIdentity.bytes.base64EncodedString()
             )
