@@ -16,8 +16,6 @@ struct CanvasPane: View {
                 ZStack {
                     Starfield()
 
-                    bridges(origin: origin)
-
                     ForEach(Array(model.plates.enumerated()), id: \.element.id) { index, plate in
                         PlateView(
                             plate: plate,
@@ -44,6 +42,8 @@ struct CanvasPane: View {
                         }
                         .zIndex(model.draggedID == plate.id ? 10 : (model.selectedID == plate.id ? 5 : 1))
                     }
+
+                    bridges(origin: origin)
 
                     if let guide = model.dockGuide {
                         dockGuide(guide, origin: origin)
@@ -115,24 +115,40 @@ struct CanvasPane: View {
                 path.move(to: a)
                 path.addLine(to: b)
 
-                context.stroke(path, with: .color(Theme.ion.opacity(0.12)), lineWidth: 5)
-                context.stroke(path, with: .color(Theme.ion.opacity(0.6)), lineWidth: 1)
+                context.stroke(path, with: .color(Theme.ion.opacity(0.16)), lineWidth: 9)
+                context.stroke(path, with: .color(Theme.ion.opacity(0.9)), lineWidth: 1.5)
 
-                let node = CGRect(x: bridge.mid.x + origin.x - 2, y: bridge.mid.y + origin.y - 2, width: 4, height: 4)
+                let midX = bridge.mid.x + origin.x
+                let midY = bridge.mid.y + origin.y
+                let glow = CGRect(x: midX - 7, y: midY - 7, width: 14, height: 14)
+                context.fill(Path(ellipseIn: glow), with: .color(Theme.ion.opacity(0.12)))
+                let node = CGRect(x: midX - 2.5, y: midY - 2.5, width: 5, height: 5)
                 context.fill(Path(ellipseIn: node), with: .color(Theme.ion))
 
-                let label = Text("LINK")
-                    .font(.system(size: 7, weight: .semibold))
-                    .foregroundColor(Theme.faint)
-                let offset: CGPoint = bridge.isVertical
-                    ? CGPoint(x: 20, y: -6)
-                    : CGPoint(x: 0, y: -13)
+                let capsuleWidth: CGFloat = 48
+                let capsuleHeight: CGFloat = 17
+                let center: CGPoint
+                if bridge.isVertical {
+                    let direction: CGFloat = bridge.aEdge == .right ? -1 : 1
+                    center = CGPoint(x: midX + direction * 34, y: midY)
+                } else {
+                    let direction: CGFloat = bridge.aEdge == .bottom ? -1 : 1
+                    center = CGPoint(x: midX, y: midY + direction * 22)
+                }
+                let capsule = CGRect(
+                    x: center.x - capsuleWidth / 2,
+                    y: center.y - capsuleHeight / 2,
+                    width: capsuleWidth,
+                    height: capsuleHeight
+                )
+                let capsulePath = Path(roundedRect: capsule, cornerRadius: 8.5)
+                context.fill(capsulePath, with: .color(Theme.ink.opacity(0.92)))
+                context.stroke(capsulePath, with: .color(Theme.ion.opacity(0.45)), lineWidth: 0.8)
                 context.draw(
-                    label,
-                    at: CGPoint(
-                        x: bridge.mid.x + origin.x + offset.x,
-                        y: bridge.mid.y + origin.y + offset.y
-                    )
+                    Text("LINK")
+                        .font(.system(size: 7, weight: .semibold))
+                        .foregroundColor(Theme.ion.opacity(0.9)),
+                    at: center
                 )
             }
         }

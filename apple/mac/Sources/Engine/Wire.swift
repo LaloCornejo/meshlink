@@ -279,3 +279,141 @@ struct OutError: Encodable {
 extension Data {
     var base64String: String { base64EncodedString() }
 }
+
+
+// MARK: - Controller side
+
+struct OutClientHello: Encodable {
+    let t = "hello"
+    let proto: UInt16
+    let deviceID: String
+    let name: String
+    let capabilities: UInt32
+    let identity: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case proto
+        case deviceID = "device_id"
+        case name
+        case capabilities
+        case identity
+    }
+}
+
+struct ClientHelloOk: Decodable {
+    let proto: UInt16
+    let deviceID: String
+    let name: String
+    let capabilities: UInt32
+    let identity: String?
+
+    enum CodingKeys: String, CodingKey {
+        case proto
+        case deviceID = "device_id"
+        case name
+        case capabilities
+        case identity
+    }
+}
+
+struct ClientAuthChallenge: Decodable {
+    let nonce: String
+    let ephemeral: String
+}
+
+struct OutClientAuthResponse: Encodable {
+    let t = "auth_response"
+    let deviceID: String
+    let signature: String
+    let ephemeral: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case deviceID = "device_id"
+        case signature
+        case ephemeral
+    }
+}
+
+struct ClientAuthOk: Decodable {
+    let deviceID: String
+
+    enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id"
+    }
+}
+
+struct InPairBegin: Decodable {
+    let deviceID: String
+    let identity: String
+    let ephemeral: String
+    let nonce: String
+
+    enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id"
+        case identity
+        case ephemeral
+        case nonce
+    }
+}
+
+struct OutPairProof: Encodable {
+    let t = "pair_proof"
+    let identity: String
+    let ephemeral: String
+    let signature: String
+}
+
+extension Data {
+    init?(base64URL value: String) {
+        var text = value
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while text.count % 4 != 0 {
+            text.append("=")
+        }
+        self.init(base64Encoded: text)
+    }
+}
+
+
+struct OutLeaseRequest: Encodable {
+    let t = "lease_request"
+    let lease: UInt64
+}
+
+struct ClientLeaseGrant: Decodable {
+    let lease: UInt64
+    let owner: String
+    let ttlMS: UInt32
+
+    enum CodingKeys: String, CodingKey {
+        case lease
+        case owner
+        case ttlMS = "ttl_ms"
+    }
+}
+
+struct OutKey: Encodable {
+    let t = "key"
+    let usage: UInt16
+    let modifiers: UInt8
+    let down: Bool
+}
+
+struct OutButton: Encodable {
+    let t = "button"
+    let button: UInt8
+    let down: Bool
+    let display: UInt32
+    let x: UInt16
+    let y: UInt16
+}
+
+struct OutScroll: Encodable {
+    let t = "scroll"
+    let display: UInt32
+    let dx: Int32
+    let dy: Int32
+}

@@ -56,7 +56,7 @@ Version 1 works on one local network. A routerless mode comes later, behind a tr
 | Reach | Same LAN only. No internet relay, no accounts. |
 | Control model | Session/picker plus trackpad on touch. Edge switching with a layout canvas on desktop. |
 | Pairing | Animated particle cloud with an encoded key. Camera scan. QR and 6-digit SAS fallback. |
-| Desktop stack | Native SwiftUI Mac app for target and edge control. Rust `meshlinkd` for Windows. The Tauri shell is legacy. |
+| Desktop stack | Native SwiftUI Mac app for target and edge control. Rust `meshlinkd` plus a Tauri v2 Windows GUI. |
 | Apple stack | SwiftUI, Metal, AVFoundation, CryptoKit, Network.framework. |
 | Minimum OS | iOS/iPadOS 26.0. macOS 15.0. Windows 10 1903+ and Windows 11. |
 | Distribution | Personal sideload. App Store later. |
@@ -327,6 +327,12 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 ---
 
+### M9 — Windows GUI (deviation, added 2026-12-10)
+
+- The Windows client is not CLI-only. A Tauri v2 shell wraps `meshlinkd` with the same product language as the Mac app: target status, pairing, device list, and the edge arrangement canvas.
+- Reuse `apps/desktop` as the base and restyle it to match the Mac Observatory world. No Tauri on macOS.
+- **Done when:** the PC can run the GUI, pair a phone and a Mac, arrange screens, and start edge control.
+
 ## 7. Risks
 
 | Risk | Impact | Mitigation |
@@ -417,7 +423,9 @@ Nothing else starts until this plan is confirmed.
 - Swift Mac target M7b: Network.framework WebSocket server, hello/challenge auth, sealed control frames, UDP pointer input, CGEvent injection, clipboard text, file transfer, and QR pairing. The app reuses the Rust identity seed and peer store on first run, so the paired phone keeps working.
 - Verified on 2026-12-10: the iPhone connects to the Swift target over Tailscale and controls the Mac with cursor, mouse, and keyboard. The Rust daemon is stopped on macOS and remains the Windows target.
 - iOS client: alpha app icon, liquid glass control shelf that morphs from a static 3-line button, quick reconnect, connection-loss banner, device-specific hardware icons, a redesigned device page with a session log, top-right disconnect, and a pinned bottom action bar. Accent is pastel violet. Built with xtool on the iOS 27 SDK; deployment target is iOS 26.
-- Next M4a: pair the Mac app to the PC, add the Swift `CGEventTap` edge client, accept the edge controller on Windows, and test the right-edge Mac-to-PC crossing. Then M4b (Windows hooks, PC-to-Mac), M4c (layout wiring, lease arbitration, sleep and stuck-key recovery).
+- M4a complete on 2026-12-10: the Mac app pairs with the PC over a `meshlink://pair` link, stores the target, and runs a Swift `CGEventTap` edge controller. The PC accepts it and injects through `SendInput`. Verified: all four edge directions, pointer, clicks, keyboard, scroll, Mac cursor hides while remote and returns on release. The Windows target must run in the interactive desktop session; `SendInput` from session 0 does nothing.
+- Next M4b: Windows low-level hooks and PC-to-Mac edge control. The Windows GUI (Tauri) comes alongside it. Then M4c (lease arbitration with the phone, sleep and stuck-key recovery).
+- macOS icon: AppIcon.icns, runtime Dock icon from the Brand asset, header Brand mark. Launchpad cache reset.
 - Pending: QR pairing test on a fresh device, edge forwarding, in-app viewer, multi-monitor, packaging.
 
 ### M1b — in progress

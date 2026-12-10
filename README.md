@@ -19,8 +19,11 @@ Working prototype, 2026-12-10.
   edge arrangement canvas.
 - The PC target runs the Rust `meshlinkd`; Rust ships on Windows.
 
-Remaining: edge forwarding, in-app screen viewer, multi-monitor, Windows H.264,
-packaging, and the ATS development exception. See `PLAN.md`.
+Mac-to-PC edge switching works: pair the two computers, dock their plates on
+the canvas, and start edge control. Pointer, clicks, keyboard, scroll, and
+cursor hiding are verified. PC-to-Mac edge control, the Windows GUI, the in-app
+screen viewer, multi-monitor, packaging, and the ATS exception remain. See
+`PLAN.md`.
 
 ## Layout
 

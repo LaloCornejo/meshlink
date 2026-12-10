@@ -33,6 +33,15 @@ struct InspectorView: View {
                 bridgeRow(plate)
                     .padding(.top, 9)
 
+                if model.target(for: plate) != nil {
+                    Hairline()
+                        .padding(.vertical, 20)
+
+                    MicroLabel("Edge")
+                    edgeControls(plate)
+                        .padding(.top, 9)
+                }
+
                 Hairline()
                     .padding(.vertical, 20)
 
@@ -92,6 +101,90 @@ struct InspectorView: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    @ViewBuilder
+    private func edgeControls(_ plate: Plate) -> some View {
+        if let side = model.edgeSide(for: plate) {
+            if model.edgePlateID == plate.id {
+                switch model.edgeState {
+                case .connecting:
+                    HStack(spacing: 7) {
+                        ProgressView().controlSize(.small)
+                        Text("Connecting")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.muted)
+                    }
+                case .live:
+                    HStack(spacing: 7) {
+                        Circle().fill(Theme.ion).frame(width: 5, height: 5)
+                        Text("Edge live")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                    }
+                    edgeButton("Stop edge control", filled: false) {
+                        model.stopEdge()
+                    }
+                case .failed:
+                    if let notice = model.edgeNotice {
+                        Text(notice)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.coral)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    edgeButton("Try again", filled: true) {
+                        model.startEdge(for: plate)
+                    }
+                case .idle:
+                    edgeButton("Start edge control", filled: true) {
+                        model.startEdge(for: plate)
+                    }
+                }
+            } else {
+                edgeButton("Start edge control", filled: true) {
+                    model.startEdge(for: plate)
+                }
+            }
+
+            Text(edgeHint(side))
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+        } else {
+            Text("Dock this screen flush against the Mac to form a bridge.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func edgeHint(_ side: ScreenEdge) -> String {
+        switch side {
+        case .right: "Move right into the PC. Move left to return."
+        case .left: "Move left into the PC. Move right to return."
+        case .top: "Move up into the PC. Move down to return."
+        case .bottom: "Move down into the PC. Move up to return."
+        }
+    }
+
+    private func edgeButton(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(filled ? Theme.ink : Theme.muted)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .background {
+                    if filled {
+                        Capsule().fill(Theme.ion)
+                    } else {
+                        Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func toggle(_ title: String, id: String, keyPath: WritableKeyPath<Plate, Bool>) -> some View {

@@ -92,3 +92,66 @@ enum PeerStore {
         return peers
     }
 }
+
+
+/// A computer this Mac controls over an edge. Mirrors the Rust pair-client store.
+struct TargetRecord: Codable, Identifiable, Equatable {
+    var deviceID: String
+    var name: String
+    var signing: Data
+    var agreement: Data
+    var url: String
+
+    var id: String { deviceID }
+
+    var host: String? {
+        URL(string: url)?.host
+    }
+
+    var port: UInt16? {
+        URL(string: url)?.port.flatMap(UInt16.init)
+    }
+}
+
+private struct TargetFile: Codable {
+    var targets: [TargetRecord]
+}
+
+enum TargetStore {
+    static var fileURL: URL {
+        AppPaths.data.appendingPathComponent("targets.json")
+    }
+
+    static func load() -> [TargetRecord] {
+        AppPaths.ensureData()
+        guard
+            let data = try? Data(contentsOf: fileURL),
+            let file = try? JSONDecoder().decode(TargetFile.self, from: data)
+        else {
+            return []
+        }
+        return file.targets
+    }
+
+    static func save(_ targets: [TargetRecord]) {
+        AppPaths.ensureData()
+        guard let data = try? JSONEncoder().encode(TargetFile(targets: targets)) else { return }
+        try? data.write(to: fileURL)
+        try? FileManager.default.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: fileURL.path
+        )
+    }
+
+    @discardableResult
+    static func upsert(_ target: TargetRecord) -> [TargetRecord] {
+        var targets = load()
+        if let index = targets.firstIndex(where: { $0.deviceID == target.deviceID }) {
+            targets[index] = target
+        } else {
+            targets.append(target)
+        }
+        save(targets)
+        return targets
+    }
+}

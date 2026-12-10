@@ -41,6 +41,9 @@ struct RootView: View {
         }
         .background(Theme.ink)
         .frame(minWidth: 860, minHeight: 600)
+        .onAppear {
+            NSApplication.shared.applicationIconImage = NSImage(named: "Brand")
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
@@ -48,6 +51,13 @@ struct RootView: View {
             if let session = model.pairing {
                 PairingView(session: session) {
                     model.showPairing = false
+                }
+            }
+        }
+        .sheet(isPresented: $model.showPairComputer, onDismiss: { model.dismissPairComputer() }) {
+            if let session = model.pairComputer {
+                PairComputerSheet(session: session) {
+                    model.showPairComputer = false
                 }
             }
         }
@@ -59,8 +69,15 @@ struct HeaderView: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            OrbitalMark()
-                .frame(width: 22, height: 22)
+            Image("Brand")
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 24, height: 24)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Theme.hairline, lineWidth: 0.5)
+                )
 
             Text("meshlink")
                 .font(.display(19))
@@ -69,14 +86,25 @@ struct HeaderView: View {
 
             Spacer()
 
-            Button {
-                model.presentPairing()
+            Menu {
+                Button {
+                    model.presentPairing()
+                } label: {
+                    Label("Show this Mac's pairing code", systemImage: "qrcode")
+                }
+                Button {
+                    model.presentPairComputer()
+                } label: {
+                    Label("Pair with a PC…", systemImage: "desktopcomputer")
+                }
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus")
                         .font(.system(size: 9, weight: .semibold))
-                    Text("Pair device")
+                    Text("Pair")
                         .font(.system(size: 10.5, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7, weight: .semibold))
                 }
                 .foregroundStyle(Theme.muted)
                 .padding(.horizontal, 10)
@@ -86,7 +114,9 @@ struct HeaderView: View {
                 )
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
 
             HStack(spacing: 8) {
                 Circle()
@@ -110,6 +140,11 @@ struct HeaderView: View {
         .frame(height: 60)
         .background(Theme.ink)
         .background(WindowConfigurator())
+        .overlay(alignment: .leading) {
+            WindowDragArea()
+                .frame(width: 190, height: 60)
+                .padding(.leading, 86)
+        }
     }
 }
 

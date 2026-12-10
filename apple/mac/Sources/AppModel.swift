@@ -21,15 +21,23 @@ final class AppModel: ObservableObject {
     @Published var onlinePeers: Set<String> = []
     @Published var pairing: PairingSession?
     @Published var showPairing = false
+    @Published var pairComputer: PairComputerSession?
+    @Published var showPairComputer = false
+    @Published var targets: [TargetRecord] = []
+    @Published var edgeState: EdgeClient.State = .idle
+    @Published var edgePlateID: String?
+    @Published var edgeNotice: String?
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
     private var identity: Identity?
     private var target: TargetServer?
+    private var edgeClient: EdgeClient?
 
     init() {
         loadIdentity()
         loadLayout()
+        mergeTargets()
         refreshPermissions()
         pairedPeers = visiblePeers()
         startTarget()
@@ -205,6 +213,134 @@ final class AppModel: ObservableObject {
         showPairing = true
     }
 
+    func presentPairComputer() {
+        guard let identity else { return }
+        let session = PairComputerSession(identity: identity, localName: localName)
+        session.onPaired = { [weak self] in
+            self?.loadTargets()
+        }
+        pairComputer = session
+        showPairComputer = true
+    }
+
+    func dismissPairComputer() {
+        pairComputer?.cancel()
+        pairComputer = nil
+        showPairComputer = false
+        loadTargets()
+    }
+
+    func target(for plate: Plate) -> TargetRecord? {
+        let prefix = "target:"
+        guard plate.id.hasPrefix(prefix) else { return nil }
+        let deviceID = String(plate.id.dropFirst(prefix.count))
+        return targets.first { $0.deviceID == deviceID }
+    }
+
+    func edgeSide(for plate: Plate) -> ScreenEdge? {
+        guard
+            let bridge = bridge(for: plate.id),
+            let local = plates.first(where: \.isLocal),
+            bridge.aID == local.id || bridge.bID == local.id
+        else {
+            return nil
+        }
+        return bridge.edge(for: local.id)
+    }
+
+    func startEdge(for plate: Plate) {
+        guard let record = target(for: plate), let identity else { return }
+        guard let side = edgeSide(for: plate) else {
+            edgeNotice = "Dock this screen against the Mac first."
+            return
+        }
+
+        stopEdge()
+        edgeNotice = nil
+        let client = EdgeClient(target: record, identity: identity, side: side)
+        client.onState = { [weak self] state in
+            guard let self else { return }
+            self.edgeState = state
+            switch state {
+            case .live:
+                self.setPlateOnline(plate.id, true)
+                self.edgeNotice = nil
+            case .failed(let message):
+                self.setPlateOnline(plate.id, false)
+                self.edgeNotice = message
+            case .idle:
+                self.setPlateOnline(plate.id, false)
+            case .connecting:
+                break
+            }
+        }
+        edgeClient = client
+        edgePlateID = plate.id
+        client.start()
+    }
+
+    func stopEdge() {
+        edgeClient?.stop()
+        edgeClient = nil
+        if let edgePlateID {
+            setPlateOnline(edgePlateID, false)
+        }
+        edgePlateID = nil
+        edgeState = .idle
+    }
+
+    private func setPlateOnline(_ id: String, _ online: Bool) {
+        guard let index = plates.firstIndex(where: { $0.id == id }) else { return }
+        plates[index].online = online
+        save()
+    }
+
+    private func loadTargets() {
+        targets = TargetStore.load()
+        mergeTargets()
+        save()
+    }
+
+    private func mergeTargets() {
+        targets = TargetStore.load()
+        for target in targets {
+            let id = "target:\(target.deviceID)"
+            if let index = plates.firstIndex(where: { $0.id == id }) {
+                plates[index].name = target.name
+                plates[index].address = target.url
+            } else {
+                let x = (plates.map { $0.frame.maxX }.max() ?? 0) + Double(Layout.gap)
+                plates.append(
+                    Plate(
+                        id: id,
+                        name: target.name,
+                        platform: .inferred(from: target.name),
+                        screenWidth: 1024,
+                        screenHeight: 768,
+                        x: x,
+                        y: 0,
+                        online: false,
+                        carriesPointer: true,
+                        carriesKeyboard: true,
+                        address: target.url
+                    )
+                )
+            }
+        }
+        let names = Set(targets.map(\.name))
+        for index in plates.indices.reversed() where plates[index].id.hasPrefix("peer:") {
+            // A discovered peer whose target record exists is represented by
+            // the target plate instead.
+            if names.contains(plates[index].name) {
+                plates.remove(at: index)
+            }
+        }
+    }
+
+    private func targetNames() -> Set<String> {
+        Set(TargetStore.load().map(\.name))
+    }
+
     func dismissPairing() {
         pairing?.stop()
         pairing = nil
@@ -227,8 +363,12 @@ final class AppModel: ObservableObject {
 
     private func merge(peers: [Peer]) {
         let localAddresses = LocalAddresses.v4()
+        let pairedNames = targetNames()
         let visible = peers.filter { peer in
-            !peer.addresses.contains { localAddresses.contains($0) || $0 == "127.0.0.1" || $0 == "::1" }
+            !pairedNames.contains(peer.name)
+                && !peer.addresses.contains {
+                    localAddresses.contains($0) || $0 == "127.0.0.1" || $0 == "::1"
+                }
         }
         nearbyCount = visible.count
 

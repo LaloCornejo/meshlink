@@ -1,0 +1,392 @@
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import MeshlinkKit
+import Network
+import os
+
+private let edgeLog = Logger(subsystem: "com.lalocornejo.meshlink.mac", category: "edge")
+
+/// Seals controller frames for an edge session.
+actor ClientSealedChannel {
+    private let channel: ControlChannel
+    private var sealer: Sealer
+    private var opener: Opener
+
+    init(channel: ControlChannel, keys: SessionKeys) {
+        self.channel = channel
+        self.sealer = Sealer(
+            key: keys.controlClientToServer,
+            aad: Data("meshlink/control/c2s".utf8)
+        )
+        self.opener = Opener(
+            key: keys.controlServerToClient,
+            aad: Data("meshlink/control/s2c".utf8)
+        )
+    }
+
+    func send(_ text: String) async throws {
+        let sealed = try sealer.seal(Data(text.utf8))
+        try await channel.send(binary: sealed)
+    }
+
+    func receive() async throws -> Data {
+        while true {
+            let data = try await channel.receiveBinary()
+            let plaintext = try opener.open(data)
+            if Wire.tag(in: plaintext) == "pong" {
+                continue
+            }
+            return plaintext
+        }
+    }
+}
+
+/// Sends sealed pointer samples to the neighbor's UDP port.
+final class EdgeUDPSender: @unchecked Sendable {
+    private let connection: NWConnection
+    private let sealer: InputDatagramSealer
+    private let queue = DispatchQueue(label: "meshlink.edge.udp")
+    private let lock = NSLock()
+    private var sequence: UInt32 = 0
+
+    init(host: String, key: Data) {
+        sealer = InputDatagramSealer(key: key)
+        connection = NWConnection(
+            host: NWEndpoint.Host(host),
+            port: NWEndpoint.Port(rawValue: 47_801)!,
+            using: .udp
+        )
+    }
+
+    func start() {
+        connection.start(queue: queue)
+    }
+
+    func stop() {
+        connection.cancel()
+    }
+
+    func sendMove(display: UInt8, x: UInt16, y: UInt16) {
+        lock.lock()
+        sequence &+= 1
+        let current = sequence
+        lock.unlock()
+
+        let packet = MeshlinkKit.InputPacket(
+            sequence: current,
+            timestampMS: UInt32(truncatingIfNeeded: UInt64(Date().timeIntervalSince1970 * 1000)),
+            display: display,
+            x: x,
+            y: y
+        )
+        guard let blob = try? sealer.seal(packet) else { return }
+        connection.send(content: blob, completion: .contentProcessed { _ in })
+    }
+}
+
+/// Dials a paired computer and forwards local input while the pointer is on it.
+@MainActor
+final class EdgeClient {
+    enum State: Equatable {
+        case idle
+        case connecting
+        case live
+        case failed(String)
+    }
+
+    private(set) var state: State = .idle
+    var onState: ((State) -> Void)?
+
+    private let target: TargetRecord
+    private let identity: Identity
+    private let side: ScreenEdge
+    private var control: ControlChannel?
+    private var sealed: ClientSealedChannel?
+    private var udp: EdgeUDPSender?
+    private var capture: EdgeCapture?
+    private var eventTask: Task<Void, Never>?
+    private var continuation: AsyncStream<EdgeEvent>.Continuation?
+    private var pressedKeys: Set<UInt16> = []
+    private var pressedButtons: Set<Int> = []
+    private var cursorX: UInt16 = 0
+    private var cursorY: UInt16 = 32_768
+    private var moveCount = 0
+    private var cursorHidden = false
+
+    init(target: TargetRecord, identity: Identity, side: ScreenEdge) {
+        self.target = target
+        self.identity = identity
+        self.side = side
+    }
+
+    func start() {
+        guard state != .connecting, state != .live else { return }
+        setState(.connecting)
+        Task {
+            await connect()
+        }
+    }
+
+    func stop() {
+        continuation?.finish()
+        continuation = nil
+        eventTask?.cancel()
+        eventTask = nil
+        capture?.stop()
+        capture = nil
+        udp?.stop()
+        udp = nil
+        if let control {
+            Task { await control.close() }
+        }
+        control = nil
+        sealed = nil
+        pressedKeys.removeAll()
+        pressedButtons.removeAll()
+        showCursor()
+        setState(.idle)
+    }
+
+    private func connect() async {
+        do {
+            guard AXIsProcessTrusted() else { throw EdgeError.accessibility }
+            guard let host = target.host else {
+                throw TargetError.badMessage("target URL has no host")
+            }
+
+            let control = ControlChannel()
+            self.control = control
+            guard let url = URL(string: target.url) else {
+                throw TargetError.badMessage("target URL is invalid")
+            }
+            await control.connect(to: url)
+
+            let publicIdentity = identity.publicIdentity
+            let deviceID = publicIdentity.fingerprint.hex
+            try await control.send(
+                text: try Wire.encode(
+                    OutClientHello(
+                        proto: 1,
+                        deviceID: deviceID,
+                        name: Host.current().localizedName ?? "Mac",
+                        capabilities: 0b11,
+                        identity: publicIdentity.bytes.base64EncodedString()
+                    )
+                )
+            )
+
+            let helloText = try await control.receive()
+            guard Wire.tag(in: Data(helloText.utf8)) == "hello_ok" else {
+                throw TargetError.badMessage("expected hello_ok")
+            }
+            let hello = try Wire.decode(ClientHelloOk.self, from: Data(helloText.utf8))
+            guard hello.deviceID == target.deviceID else {
+                throw TargetError.identityChanged
+            }
+            guard
+                let identityText = hello.identity,
+                let targetData = Data(base64Encoded: identityText),
+                let targetIdentity = PublicIdentity(bytes: targetData),
+                targetIdentity.signing == target.signing
+            else {
+                throw TargetError.identityChanged
+            }
+
+            let challengeText = try await control.receive()
+            guard Wire.tag(in: Data(challengeText.utf8)) == "auth_challenge" else {
+                throw TargetError.badMessage("expected auth_challenge")
+            }
+            let challenge = try Wire.decode(ClientAuthChallenge.self, from: Data(challengeText.utf8))
+            guard
+                let nonce = Data(base64Encoded: challenge.nonce),
+                let targetEphemeral = Data(base64Encoded: challenge.ephemeral),
+                targetEphemeral.count == 32
+            else {
+                throw TargetError.badSignature
+            }
+
+            let ephemeral = EphemeralKey()
+            let transcript = authTranscript(
+                controllerID: deviceID,
+                targetID: target.deviceID,
+                challenge: nonce,
+                controllerEphemeral: ephemeral.publicKey,
+                targetEphemeral: targetEphemeral
+            )
+            let signature = try identity.sign(transcript)
+            try await control.send(
+                text: try Wire.encode(
+                    OutClientAuthResponse(
+                        deviceID: deviceID,
+                        signature: signature.base64EncodedString(),
+                        ephemeral: ephemeral.publicKey.base64EncodedString()
+                    )
+                )
+            )
+
+            let okText = try await control.receive()
+            guard Wire.tag(in: Data(okText.utf8)) == "auth_ok" else {
+                throw TargetError.badMessage("expected auth_ok")
+            }
+            let ok = try Wire.decode(ClientAuthOk.self, from: Data(okText.utf8))
+            guard ok.deviceID == target.deviceID else {
+                throw TargetError.identityChanged
+            }
+
+            let shared = try ephemeral.agree(with: targetEphemeral)
+            let keys = deriveSession(shared: shared, transcript: transcript)
+            let sealed = ClientSealedChannel(channel: control, keys: keys)
+            self.sealed = sealed
+
+            try await sealed.send(try Wire.encode(OutLeaseRequest(lease: 1)))
+            _ = try await sealed.receive()
+
+            let udp = EdgeUDPSender(host: host, key: keys.inputClientToServer)
+            udp.start()
+            self.udp = udp
+            NSLog("meshlink edge UDP to %@:47801", host)
+
+            var continuation: AsyncStream<EdgeEvent>.Continuation!
+            let stream = AsyncStream<EdgeEvent> { continuation = $0 }
+            self.continuation = continuation
+
+            let bounds = CGDisplayBounds(CGMainDisplayID())
+            let capture = EdgeCapture(side: side, bounds: bounds) { event in
+                continuation.yield(event)
+            }
+            try capture.start()
+            self.capture = capture
+            NSLog("meshlink edge capture started")
+
+            eventTask = Task { [weak self] in
+                guard let self else { return }
+                for await event in stream {
+                    await self.handle(event)
+                }
+            }
+
+            setState(.live)
+            edgeLog.info("edge live with \(self.target.name, privacy: .public)")
+        } catch {
+            edgeLog.error("edge failed: \(error.localizedDescription, privacy: .public)")
+            fail(error.localizedDescription)
+        }
+    }
+
+    private func handle(_ event: EdgeEvent) async {
+        guard let sealed, let udp else { return }
+        do {
+            switch event {
+            case .enter(let x, let y):
+                cursorX = normalized(x)
+                cursorY = normalized(y)
+                udp.sendMove(display: 0, x: cursorX, y: cursorY)
+                if !cursorHidden {
+                    CGDisplayHideCursor(CGMainDisplayID())
+                    cursorHidden = true
+                }
+                NSLog("meshlink edge enter x=%.3f y=%.3f", x, y)
+            case .move(let x, let y):
+                cursorX = normalized(x)
+                cursorY = normalized(y)
+                udp.sendMove(display: 0, x: cursorX, y: cursorY)
+                moveCount += 1
+            case .button(let button, let down):
+                if down {
+                    pressedButtons.insert(button)
+                } else {
+                    pressedButtons.remove(button)
+                }
+                try await sealed.send(
+                    try Wire.encode(
+                        OutButton(
+                            button: UInt8(button),
+                            down: down,
+                            display: 0,
+                            x: cursorX,
+                            y: cursorY
+                        )
+                    )
+                )
+            case .scroll(let dx, let dy):
+                try await sealed.send(
+                    try Wire.encode(OutScroll(display: 0, dx: dx, dy: dy))
+                )
+            case .key(let usage, let down):
+                if down {
+                    pressedKeys.insert(usage)
+                } else {
+                    pressedKeys.remove(usage)
+                }
+                try await sealed.send(
+                    try Wire.encode(OutKey(usage: usage, modifiers: 0, down: down))
+                )
+            case .exit, .releaseAll:
+                showCursor()
+                try await releaseAll(sealed)
+            }
+        } catch {
+            NSLog("meshlink edge send failed: %@", error.localizedDescription)
+            fail(error.localizedDescription)
+        }
+    }
+
+    private func releaseAll(_ sealed: ClientSealedChannel) async throws {
+        for usage in pressedKeys {
+            try await sealed.send(
+                try Wire.encode(OutKey(usage: usage, modifiers: 0, down: false))
+            )
+        }
+        for button in pressedButtons {
+            try await sealed.send(
+                try Wire.encode(
+                    OutButton(
+                        button: UInt8(button),
+                        down: false,
+                        display: 0,
+                        x: cursorX,
+                        y: cursorY
+                    )
+                )
+            )
+        }
+        pressedKeys.removeAll()
+        pressedButtons.removeAll()
+    }
+
+    private func normalized(_ value: Double) -> UInt16 {
+        UInt16(min(max(value, 0), 1) * 65_535)
+    }
+
+    private func showCursor() {
+        if cursorHidden {
+            CGDisplayShowCursor(CGMainDisplayID())
+            cursorHidden = false
+        }
+    }
+
+    private func fail(_ message: String) {
+        NSLog("meshlink edge failed: %@", message)
+        showCursor()
+        capture?.stop()
+        capture = nil
+        udp?.stop()
+        udp = nil
+        continuation?.finish()
+        continuation = nil
+        eventTask?.cancel()
+        eventTask = nil
+        if let control {
+            Task { await control.close() }
+        }
+        control = nil
+        sealed = nil
+        setState(.failed(message))
+    }
+
+    private func setState(_ state: State) {
+        self.state = state
+        onState?(state)
+    }
+}
