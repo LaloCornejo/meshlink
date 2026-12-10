@@ -3,6 +3,7 @@
 //! M0 only speaks the echo protocol so transport work can be tested before
 //! pairing and injection exist.
 
+mod edge;
 mod pair_client;
 mod pairing;
 mod store;
@@ -40,6 +41,12 @@ enum Command {
     },
     /// Print local state and permissions.
     Doctor,
+    /// Forward local input to a paired neighbor at a screen edge.
+    Edge {
+        /// Local edge that leads to the neighbor: left or right.
+        #[arg(long, default_value = "right")]
+        edge: String,
+    },
     /// Pair with another daemon using its meshlink:// link.
     PairClient {
         #[arg(long)]
@@ -136,6 +143,7 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Edge { edge } => edge::run(&edge).await,
         Command::PairClient { link, name, yes } => pair_client::run(&link, &name, yes).await,
         Command::Pair {
             name,

@@ -1,0 +1,310 @@
+//! Edge controller: capture local input and forward it to a paired neighbor.
+
+use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::{anyhow, bail, Context, Result};
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use futures_util::stream::{SplitSink, SplitStream};
+use futures_util::StreamExt;
+use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, PublicIdentity, SessionKeys};
+use meshlink_input::{EdgeEvent, EdgeSide};
+use meshlink_net::input::InputSealer;
+use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
+use meshlink_proto::{
+    AuthResponse, ButtonEvent, ControlMessage, Hello, InputKind, InputPacket, KeyEvent,
+    ScrollEvent, PROTOCOL_VERSION,
+};
+use tokio::net::{TcpStream, UdpSocket};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use url::Url;
+
+use crate::store::{load_or_create_identity, load_target, TargetRecord};
+
+type ClientSink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
+type ClientStream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
+type ClientControl = SealedControl<ClientSink, ClientStream>;
+
+/// Run an edge session until stopped.
+#[allow(clippy::too_many_lines)]
+pub async fn run(side_name: &str) -> Result<()> {
+    let side = match side_name {
+        "left" => EdgeSide::Left,
+        "right" => EdgeSide::Right,
+        other => bail!("edge must be left or right, got {other}"),
+    };
+
+    let (mut control, target, keys) = connect().await?;
+    println!("edge session with {}", target.name);
+
+    let parsed = Url::parse(&target.url).context("target url")?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| anyhow!("target URL has no host"))?
+        .to_owned();
+    let socket = UdpSocket::bind("0.0.0.0:0").await.context("bind udp")?;
+    socket
+        .connect((host.as_str(), meshlink_proto::DATA_PORT))
+        .await
+        .context("connect udp")?;
+    let sealer = InputSealer::new(&keys.input_c2s);
+
+    let displays = meshlink_input::displays();
+    let display = displays
+        .iter()
+        .find(|display| display.primary)
+        .or_else(|| displays.first())
+        .ok_or_else(|| anyhow!("no display"))?
+        .clone();
+    let width = f64::from(display.width.max(1));
+    let height = f64::from(display.height.max(1));
+
+    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    meshlink_input::start_edge_capture(side, width, height, sender)?;
+    println!(
+        "edge capture active; cross the {} edge",
+        match side {
+            EdgeSide::Left => "left",
+            EdgeSide::Right => "right",
+        }
+    );
+
+    let mut sequence = 0_u32;
+    let mut x = 0_u16;
+    let mut y = 32_768_u16;
+    let mut keys_down: HashSet<u16> = HashSet::new();
+    let mut buttons_down: HashSet<u8> = HashSet::new();
+
+    loop {
+        tokio::select! {
+            event = receiver.recv() => {
+                let Some(event) = event else { break };
+                match event {
+                    EdgeEvent::Enter { y: enter_y } => {
+                        x = if side == EdgeSide::Right { 0 } else { 65_535 };
+                        y = normalized(enter_y);
+                        send_move(&socket, &sealer, &mut sequence, x, y).await?;
+                    }
+                    EdgeEvent::Move { x: next_x, y: next_y } => {
+                        x = normalized(next_x);
+                        y = normalized(next_y);
+                        send_move(&socket, &sealer, &mut sequence, x, y).await?;
+                    }
+                    EdgeEvent::Button { button, down } => {
+                        if down {
+                            buttons_down.insert(button);
+                        } else {
+                            buttons_down.remove(&button);
+                        }
+                        control
+                            .send(&ControlMessage::Button(ButtonEvent {
+                                button,
+                                down,
+                                display: 0,
+                                x,
+                                y,
+                            }))
+                            .await?;
+                    }
+                    EdgeEvent::Scroll { dx, dy } => {
+                        control
+                            .send(&ControlMessage::Scroll(ScrollEvent {
+                                display: 0,
+                                dx: i32::try_from(dx).unwrap_or(0),
+                                dy: i32::try_from(dy).unwrap_or(0),
+                            }))
+                            .await?;
+                    }
+                    EdgeEvent::Key { usage, down } => {
+                        if down {
+                            keys_down.insert(usage);
+                        } else {
+                            keys_down.remove(&usage);
+                        }
+                        control
+                            .send(&ControlMessage::Key(KeyEvent {
+                                usage,
+                                modifiers: 0,
+                                down,
+                            }))
+                            .await?;
+                    }
+                    EdgeEvent::Exit | EdgeEvent::ReleaseAll => {
+                        release(
+                            &mut control,
+                            &mut keys_down,
+                            &mut buttons_down,
+                            x,
+                            y,
+                        )
+                        .await?;
+                    }
+                }
+            }
+            _ = tokio::signal::ctrl_c() => {
+                println!("edge stopped");
+                break;
+            }
+        }
+    }
+
+    release(&mut control, &mut keys_down, &mut buttons_down, x, y).await?;
+    Ok(())
+}
+
+async fn send_move(
+    socket: &UdpSocket,
+    sealer: &InputSealer,
+    sequence: &mut u32,
+    x: u16,
+    y: u16,
+) -> Result<()> {
+    *sequence = sequence.wrapping_add(1);
+    let packet = InputPacket {
+        kind: InputKind::Move,
+        sequence: *sequence,
+        timestamp_ms: now_ms(),
+        display: 0,
+        flags: 0,
+        x,
+        y,
+        aux: 0,
+    };
+    let blob = sealer.seal(&packet)?;
+    socket.send(&blob).await.context("send pointer")?;
+    Ok(())
+}
+
+async fn release(
+    control: &mut ClientControl,
+    keys: &mut HashSet<u16>,
+    buttons: &mut HashSet<u8>,
+    x: u16,
+    y: u16,
+) -> Result<()> {
+    for usage in keys.drain() {
+        control
+            .send(&ControlMessage::Key(KeyEvent {
+                usage,
+                modifiers: 0,
+                down: false,
+            }))
+            .await?;
+    }
+    for button in buttons.drain() {
+        control
+            .send(&ControlMessage::Button(ButtonEvent {
+                button,
+                down: false,
+                display: 0,
+                x,
+                y,
+            }))
+            .await?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn normalized(value: f64) -> u16 {
+    (value.clamp(0.0, 1.0) * 65_535.0) as u16
+}
+
+fn now_ms() -> u32 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| {
+            u32::try_from(duration.as_millis()).unwrap_or(0)
+        })
+}
+
+/// Connect and authenticate as a controller.
+async fn connect() -> Result<(ClientControl, TargetRecord, SessionKeys)> {
+    let identity = load_or_create_identity()?;
+    let target = load_target()?;
+    let public = identity.public();
+    let device_id = hex::encode(public.fingerprint());
+
+    let (ws, _) = connect_async(&target.url)
+        .await
+        .with_context(|| format!("connect {}", target.url))?;
+    let (mut sink, mut source) = ws.split();
+
+    send_plain(
+        &mut sink,
+        &ControlMessage::Hello(Hello {
+            proto: PROTOCOL_VERSION,
+            device_id: device_id.clone(),
+            name: "PC edge".to_owned(),
+            capabilities: 0b11,
+            identity: Some(STANDARD.encode(public.to_bytes())),
+        }),
+    )
+    .await?;
+
+    let hello_ok = match recv_plain(&mut source, std::time::Duration::from_secs(20)).await? {
+        ControlMessage::HelloOk(hello) => hello,
+        ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
+        other => bail!("expected hello_ok, got {other:?}"),
+    };
+    if hello_ok.device_id != target.device_id {
+        bail!("target device id changed");
+    }
+    let seen = PublicIdentity::from_bytes(&STANDARD.decode(&hello_ok.identity)?)
+        .map_err(|error| anyhow!(error))?;
+    let expected_signing: [u8; 32] = STANDARD
+        .decode(&target.signing)?
+        .as_slice()
+        .try_into()
+        .map_err(|_| anyhow!("stored signing key must be 32 bytes"))?;
+    if seen.signing != expected_signing {
+        bail!("target identity changed since pairing");
+    }
+
+    let challenge = match recv_plain(&mut source, std::time::Duration::from_secs(20)).await? {
+        ControlMessage::AuthChallenge(challenge) => challenge,
+        ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
+        other => bail!("expected auth_challenge, got {other:?}"),
+    };
+    let nonce = STANDARD.decode(&challenge.nonce).context("nonce")?;
+    let target_ephemeral: [u8; 32] = STANDARD
+        .decode(&challenge.ephemeral)
+        .context("target ephemeral")?
+        .as_slice()
+        .try_into()
+        .map_err(|_| anyhow!("ephemeral must be 32 bytes"))?;
+
+    let ephemeral = Ephemeral::generate();
+    let controller_ephemeral = ephemeral.public();
+    let transcript = auth_transcript(
+        &device_id,
+        &target.device_id,
+        &nonce,
+        &controller_ephemeral,
+        &target_ephemeral,
+    );
+    let signature = identity.sign(&transcript);
+
+    send_plain(
+        &mut sink,
+        &ControlMessage::AuthResponse(AuthResponse {
+            device_id: device_id.clone(),
+            signature: STANDARD.encode(signature),
+            ephemeral: STANDARD.encode(controller_ephemeral),
+        }),
+    )
+    .await?;
+
+    match recv_plain(&mut source, std::time::Duration::from_secs(20)).await? {
+        ControlMessage::AuthOk(ok) if ok.device_id == target.device_id => {}
+        ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
+        other => bail!("expected auth_ok, got {other:?}"),
+    }
+
+    let shared = ephemeral.agree(&target_ephemeral);
+    let keys = derive_session(&shared, &transcript);
+    let control = SealedControl::new(sink, source, &keys, Role::Controller);
+    Ok((control, target, keys))
+}

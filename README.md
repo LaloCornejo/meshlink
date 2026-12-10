@@ -19,11 +19,11 @@ Working prototype, 2026-12-10.
   edge arrangement canvas.
 - The PC target runs the Rust `meshlinkd`; Rust ships on Windows.
 
-Mac-to-PC edge switching works: pair the two computers, dock their plates on
-the canvas, and start edge control. Pointer, clicks, keyboard, scroll, and
-cursor hiding are verified. PC-to-Mac edge control, the Windows GUI, the in-app
-screen viewer, multi-monitor, packaging, and the ATS exception remain. See
-`PLAN.md`.
+Edge switching works both ways between the Mac and the PC. Pointer, clicks,
+keyboard, scroll, cursor hiding, and return are verified. The Windows side uses
+low-level hooks and must run in the interactive desktop session. The Windows
+GUI, in-app screen viewer, multi-monitor, packaging, and the ATS exception
+remain. See `PLAN.md`.
 
 ## Layout
 

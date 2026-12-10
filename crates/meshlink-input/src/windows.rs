@@ -265,15 +265,384 @@ mod tests {
     }
 }
 
-/// Edge capture arrives with the low-level hooks in M4b.
+// MARK: - Edge capture
+
+use std::cell::RefCell;
+
+use ::windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use ::windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_MENU,
+};
+use ::windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, GetMessageW, SetCursorPos, SetWindowsHookExW, ShowCursor,
+    TranslateMessage, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::{EdgeEvent, EdgeSide};
+
+thread_local! {
+    static EDGE: RefCell<Option<EdgeRuntime>> = RefCell::new(None);
+}
+
+struct EdgeRuntime {
+    side: EdgeSide,
+    width: f64,
+    height: f64,
+    sender: UnboundedSender<EdgeEvent>,
+    remote: bool,
+    entered: bool,
+    vx: f64,
+    vy: f64,
+    center: POINT,
+    warp_guard: bool,
+    cursor_hidden: bool,
+}
+
+impl EdgeRuntime {
+    fn new(side: EdgeSide, width: f64, height: f64, sender: UnboundedSender<EdgeEvent>) -> Self {
+        Self {
+            side,
+            width,
+            height,
+            sender,
+            remote: false,
+            entered: false,
+            vx: 0.0,
+            vy: 0.5,
+            center: POINT {
+                x: (width / 2.0) as i32,
+                y: (height / 2.0) as i32,
+            },
+            warp_guard: false,
+            cursor_hidden: false,
+        }
+    }
+
+    fn mouse(&mut self, message: u32, info: &MSLLHOOKSTRUCT) -> bool {
+        if info.flags & 1 != 0 {
+            return false;
+        }
+        match message {
+            WM_MOUSEMOVE => self.mouse_move(info),
+            WM_LBUTTONDOWN => self.button(0, true),
+            WM_LBUTTONUP => self.button(0, false),
+            WM_RBUTTONDOWN => self.button(1, true),
+            WM_RBUTTONUP => self.button(1, false),
+            WM_MBUTTONDOWN => self.button(2, true),
+            WM_MBUTTONUP => self.button(2, false),
+            WM_MOUSEWHEEL => self.wheel(info, false),
+            WM_MOUSEHWHEEL => self.wheel(info, true),
+            _ => false,
+        }
+    }
+
+    fn mouse_move(&mut self, info: &MSLLHOOKSTRUCT) -> bool {
+        if self.warp_guard {
+            let at_center = info.pt.x == self.center.x && info.pt.y == self.center.y;
+            self.warp_guard = false;
+            if at_center {
+                return true;
+            }
+        }
+
+        let x = f64::from(info.pt.x);
+        let y = f64::from(info.pt.y);
+
+        if !self.remote {
+            let at_edge = match self.side {
+                EdgeSide::Left => x <= 1.0,
+                EdgeSide::Right => x >= self.width - 2.0,
+            };
+            if !at_edge {
+                return false;
+            }
+
+            self.remote = true;
+            self.entered = false;
+            self.vx = match self.side {
+                EdgeSide::Left => 1.0,
+                EdgeSide::Right => 0.0,
+            };
+            self.vy = (y / self.height).clamp(0.0, 1.0);
+            let _ = self.sender.send(EdgeEvent::Enter { y: self.vy });
+            self.hide_cursor();
+            self.warp_center();
+            return true;
+        }
+
+        let dx = x - f64::from(self.center.x);
+        let dy = y - f64::from(self.center.y);
+        let next_x = self.vx + dx / self.width;
+        let next_y = (self.vy + dy / self.height).clamp(0.0, 1.0);
+
+        let inside = match self.side {
+            EdgeSide::Left => next_x < 0.97,
+            EdgeSide::Right => next_x > 0.03,
+        };
+        if inside {
+            self.entered = true;
+        }
+
+        let should_exit = self.entered
+            && match self.side {
+                EdgeSide::Left => next_x >= 1.0,
+                EdgeSide::Right => next_x <= 0.0,
+            };
+
+        if should_exit {
+            self.remote = false;
+            self.show_cursor();
+            let local_x = match self.side {
+                EdgeSide::Left => 2,
+                EdgeSide::Right => self.width as i32 - 2,
+            };
+            let local_y = (self.vy * self.height) as i32;
+            unsafe {
+                let _ = SetCursorPos(local_x, local_y);
+            }
+            self.warp_guard = true;
+            let _ = self.sender.send(EdgeEvent::Exit);
+            return true;
+        }
+
+        self.vx = next_x.clamp(0.0, 1.0);
+        self.vy = next_y;
+        let _ = self.sender.send(EdgeEvent::Move {
+            x: self.vx,
+            y: self.vy,
+        });
+        self.warp_center();
+        true
+    }
+
+    fn button(&mut self, button: u8, down: bool) -> bool {
+        if !self.remote {
+            return false;
+        }
+        let _ = self.sender.send(EdgeEvent::Button { button, down });
+        true
+    }
+
+    fn wheel(&mut self, info: &MSLLHOOKSTRUCT, horizontal: bool) -> bool {
+        if !self.remote {
+            return false;
+        }
+        let raw = i64::from((info.mouseData >> 16) as u16 as i16) / 3;
+        let _ = if horizontal {
+            self.sender.send(EdgeEvent::Scroll { dx: raw, dy: 0 })
+        } else {
+            self.sender.send(EdgeEvent::Scroll { dx: 0, dy: -raw })
+        };
+        true
+    }
+
+    fn keyboard(&mut self, message: u32, info: &KBDLLHOOKSTRUCT) -> bool {
+        if !self.remote {
+            return false;
+        }
+        if info.flags.0 & 0x10 != 0 {
+            return false;
+        }
+
+        let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+        let vk = info.vkCode as u16;
+        let ctrl = unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) } < 0;
+        let alt = unsafe { GetAsyncKeyState(i32::from(VK_MENU.0)) } < 0;
+
+        if down && vk == VK_ESCAPE.0 && ctrl && alt {
+            self.remote = false;
+            self.show_cursor();
+            let local_x = match self.side {
+                EdgeSide::Left => 2,
+                EdgeSide::Right => self.width as i32 - 2,
+            };
+            unsafe {
+                let _ = SetCursorPos(local_x, (self.vy * self.height) as i32);
+            }
+            self.warp_guard = true;
+            let _ = self.sender.send(EdgeEvent::ReleaseAll);
+            return true;
+        }
+
+        if let Some(usage) = hid_usage(vk) {
+            let _ = self.sender.send(EdgeEvent::Key { usage, down });
+        }
+        true
+    }
+
+    fn warp_center(&mut self) {
+        unsafe {
+            let _ = SetCursorPos(self.center.x, self.center.y);
+        }
+        self.warp_guard = true;
+    }
+
+    fn hide_cursor(&mut self) {
+        if !self.cursor_hidden {
+            unsafe {
+                ShowCursor(false);
+            }
+            self.cursor_hidden = true;
+        }
+    }
+
+    fn show_cursor(&mut self) {
+        if self.cursor_hidden {
+            unsafe {
+                ShowCursor(true);
+            }
+            self.cursor_hidden = false;
+        }
+    }
+}
+
+impl Drop for EdgeRuntime {
+    fn drop(&mut self) {
+        self.show_cursor();
+    }
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code < 0 {
+        return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+    }
+    let handled = EDGE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        match cell.as_mut() {
+            Some(edge) => {
+                let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+                edge.mouse(wparam.0 as u32, info)
+            }
+            None => false,
+        }
+    });
+    if handled {
+        LRESULT(1)
+    } else {
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+}
+
+unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code < 0 {
+        return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+    }
+    let handled = EDGE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        match cell.as_mut() {
+            Some(edge) => {
+                let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+                edge.keyboard(wparam.0 as u32, info)
+            }
+            None => false,
+        }
+    });
+    if handled {
+        LRESULT(1)
+    } else {
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+}
+
+/// Install low-level mouse and keyboard hooks on a message-loop thread.
 pub fn start_edge_capture(
-    _side: crate::EdgeSide,
-    _width: f64,
-    _height: f64,
-    _sender: tokio::sync::mpsc::UnboundedSender<crate::EdgeEvent>,
+    side: EdgeSide,
+    width: f64,
+    height: f64,
+    sender: UnboundedSender<EdgeEvent>,
 ) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "Windows edge capture is not implemented yet",
-    ))
+    std::thread::Builder::new()
+        .name("meshlink-edge-hooks".to_owned())
+        .spawn(move || {
+            EDGE.with(|cell| {
+                *cell.borrow_mut() = Some(EdgeRuntime::new(side, width, height, sender));
+            });
+
+            let mouse = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) };
+            let keyboard =
+                unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), None, 0) };
+
+            let (mouse, keyboard) = match (mouse, keyboard) {
+                (Ok(mouse), Ok(keyboard)) => (mouse, keyboard),
+                _ => {
+                    eprintln!("meshlink edge: could not install low-level hooks");
+                    EDGE.with(|cell| {
+                        *cell.borrow_mut() = None;
+                    });
+                    return;
+                }
+            };
+
+            let mut message = MSG::default();
+            loop {
+                let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
+                if result.0 <= 0 {
+                    break;
+                }
+                unsafe {
+                    let _ = TranslateMessage(&message);
+                    let _ = DispatchMessageW(&message);
+                }
+            }
+
+            unsafe {
+                let _ = UnhookWindowsHookEx(mouse);
+                let _ = UnhookWindowsHookEx(keyboard);
+            }
+            EDGE.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+        })
+        .map(|_| ())
+        .map_err(std::io::Error::other)
+}
+
+#[must_use]
+fn hid_usage(vk: u16) -> Option<u16> {
+    Some(match vk {
+        0x41..=0x5A => 0x04 + (vk - 0x41),
+        0x31..=0x39 => 0x1E + (vk - 0x31),
+        0x30 => 0x27,
+        0x0D => 0x28,
+        0x1B => 0x29,
+        0x08 => 0x2A,
+        0x09 => 0x2B,
+        0x20 => 0x2C,
+        0xBA => 0x33,
+        0xBB => 0x2E,
+        0xBC => 0x36,
+        0xBD => 0x2D,
+        0xBE => 0x37,
+        0xBF => 0x38,
+        0xC0 => 0x35,
+        0xDB => 0x2F,
+        0xDC => 0x31,
+        0xDD => 0x30,
+        0xDE => 0x34,
+        0xA0 | 0x10 => 0xE1,
+        0xA1 => 0xE5,
+        0xA2 | 0x11 => 0xE0,
+        0xA3 => 0xE4,
+        0xA4 | 0x12 => 0xE2,
+        0xA5 => 0xE6,
+        0x5B => 0xE3,
+        0x5C => 0xE7,
+        0x14 => 0x39,
+        0x25 => 0x50,
+        0x26 => 0x52,
+        0x27 => 0x4F,
+        0x28 => 0x51,
+        0x24 => 0x4A,
+        0x23 => 0x4D,
+        0x21 => 0x4B,
+        0x22 => 0x4E,
+        0x2E => 0x4C,
+        0x2D => 0x49,
+        0x70..=0x7B => 0x3A + (vk - 0x70),
+        _ => return None,
+    })
 }
