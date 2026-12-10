@@ -32,11 +32,13 @@ final class RemoteInputModel: ObservableObject {
     @Published private(set) var armed: Set<UInt16> = []
     @Published private(set) var cursor = CGPoint(x: 0.5, y: 0.5)
     @Published private(set) var notice: String?
+    @Published private(set) var connected = true
 
     private let control: SealedChannel
     private let udp: UDPInputSender
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private var hardwareModifiers: Set<UInt16> = []
+    private var keepalive: Task<Void, Never>?
 
     init(remote: RemoteSession) {
         self.peer = remote.peer
@@ -44,10 +46,34 @@ final class RemoteInputModel: ObservableObject {
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
         self.udp.start()
         self.feedback.prepare()
+        startKeepalive()
     }
 
     func stop() {
+        keepalive?.cancel()
+        keepalive = nil
         udp.stop()
+    }
+
+    private func startKeepalive() {
+        keepalive = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let stamp = UInt64(Date().timeIntervalSince1970 * 1000)
+                do {
+                    try await self.control.send(try WireCodec.encode(PingOut(tsMS: stamp)))
+                } catch {
+                    self.connectionLost()
+                    return
+                }
+            }
+        }
+    }
+
+    private func connectionLost() {
+        connected = false
+        notice = "Connection lost. Go back and reconnect."
     }
 
     // MARK: Pointer
@@ -163,7 +189,11 @@ final class RemoteInputModel: ObservableObject {
     private func send<T: Encodable>(_ value: T) {
         guard let json = try? WireCodec.encode(value) else { return }
         Task {
-            try? await control.send(json)
+            do {
+                try await control.send(json)
+            } catch {
+                connectionLost()
+            }
         }
     }
 

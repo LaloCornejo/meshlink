@@ -96,18 +96,12 @@ final class SessionController: ObservableObject {
             let shared = try ephemeral.agree(with: targetEphemeral)
             let keys = deriveSession(shared: shared, transcript: transcript)
             let sealed = SealedChannel(channel: channel, keys: keys)
-
-            let stamp = UInt64(Date().timeIntervalSince1970 * 1000)
-            let started = Date()
-            try await sealed.send(try WireCodec.encode(PingOut(tsMS: stamp)))
-            let reply: PongIn = try WireCodec.decode(PongIn.self, from: try await sealed.receive())
-            guard reply.tsMS == stamp else { throw PairingError.sas }
             remote = RemoteSession(
                 peer: peer,
                 control: sealed,
                 inputKey: keys.inputClientToServer
             )
-            state = .authenticated(milliseconds: Date().timeIntervalSince(started) * 1000)
+            state = .authenticated(milliseconds: 0)
         } catch {
             state = .failed(error.localizedDescription)
         }

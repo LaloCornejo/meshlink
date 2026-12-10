@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 struct RemoteView: View {
@@ -107,7 +108,14 @@ struct RemoteView: View {
             }
         }
         .overlay(alignment: .top) {
-            if let notice = model.notice {
+            if !model.connected {
+                Text("Connection lost. Go back and reconnect.")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(.red.opacity(0.85), in: Capsule())
+                    .padding(.top, 8)
+            } else if let notice = model.notice {
                 Text(notice)
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 12)
@@ -116,7 +124,11 @@ struct RemoteView: View {
                     .padding(.top, 8)
             }
         }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             model.stop()
         }
     }

@@ -25,8 +25,14 @@ actor SealedChannel {
     }
 
     func receive() async throws -> String {
-        let data = try await channel.receiveBinary()
-        let plaintext = try opener.open(data)
-        return String(decoding: plaintext, as: UTF8.self)
+        while true {
+            let data = try await channel.receiveBinary()
+            let plaintext = try opener.open(data)
+            if let envelope = try? JSONDecoder().decode(Envelope.self, from: plaintext),
+               envelope.t == "pong" {
+                continue
+            }
+            return String(decoding: plaintext, as: UTF8.self)
+        }
     }
 }
