@@ -57,3 +57,48 @@ mod tests {
         assert_eq!(current_backend(), Backend::WindowsSendInput);
     }
 }
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+mod stub {
+    use meshlink_proto::{ButtonEvent, DisplayInfo, KeyEvent, ScrollEvent, TextEvent};
+
+    pub struct Injector;
+
+    impl Injector {
+        #[must_use]
+        pub fn new() -> Self {
+            Self
+        }
+
+        pub fn key(&self, _event: &KeyEvent) {}
+
+        pub fn button(&self, _event: &ButtonEvent) {}
+
+        pub fn scroll(&self, _event: &ScrollEvent) {}
+
+        pub fn text(&self, _event: &TextEvent) {}
+
+        pub fn move_pointer(&self, _display: u32, _x: u16, _y: u16) {}
+    }
+
+    impl Default for Injector {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    #[must_use]
+    pub fn accessibility_trusted() -> bool {
+        false
+    }
+
+    #[must_use]
+    pub fn displays() -> Vec<DisplayInfo> {
+        Vec::new()
+    }
+
+    pub fn open_accessibility_settings() {}
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub use stub::{accessibility_trusted, displays, open_accessibility_settings, Injector};

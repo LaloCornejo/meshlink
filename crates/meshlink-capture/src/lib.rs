@@ -5,8 +5,12 @@
 
 #![allow(unsafe_code)]
 
-use anyhow::{Context, Result};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use anyhow::Context;
+use anyhow::Result;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use image::codecs::jpeg::JpegEncoder;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::io::Cursor;
 use std::process::{Child, ChildStdout, Command, Stdio};
 #[cfg(target_os = "macos")]
