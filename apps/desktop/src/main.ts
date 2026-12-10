@@ -110,47 +110,8 @@ function closeModal(): void {
 }
 
 async function boot(): Promise<void> {
-  await listen<string>("pairing-link", async (event) => {
-    const link = event.payload;
-    linkText.textContent = link;
-    try {
-      await QRCode.toCanvas(qrCanvas, link, {
-        width: 248,
-        margin: 1,
-        color: { dark: "#0b0e14", light: "#ffffff" },
-      });
-    } catch (error) {
-      log(`qr: ${String(error)}`);
-    }
-  });
-
-  await listen<string>("pairing-sas", (event) => {
-    sasDigits.textContent = event.payload;
-    sasWrap.classList.remove("hidden");
-    confirmButton.disabled = false;
-  });
-
-  await listen<string>("paired", (event) => {
-    log(event.payload);
-    void refresh();
-    setTimeout(closeModal, 1500);
-  });
-
-  await listen<string>("pairing-error", (event) => {
-    pairError.textContent = event.payload;
-    log(event.payload);
-  });
-
-  await listen<string>("target-log", (event) => {
-    log(event.payload);
-    if (event.payload.includes("authenticated") || event.payload.includes("session")) {
-      void refresh();
-    }
-  });
-
-  await listen<string>("target-error", (event) => {
-    log(event.payload);
-  });
+  window.addEventListener("error", (event) => log(`error: ${event.message}`));
+  window.addEventListener("unhandledrejection", (event) => log(`rejected: ${String(event.reason)}`));
 
   pairButton.addEventListener("click", async () => {
     openModal();
@@ -177,7 +138,60 @@ async function boot(): Promise<void> {
     void invoke("open_accessibility");
   });
 
+  log("boot");
   await refresh();
+  log("status loaded");
+
+  const register = async <T>(name: string, handler: (event: { payload: T }) => void) => {
+    try {
+      await listen<T>(name, handler);
+    } catch (error) {
+      log(`listen ${name}: ${String(error)}`);
+    }
+  };
+
+  await register<string>("pairing-link", async (event) => {
+    const link = event.payload;
+    linkText.textContent = link;
+    try {
+      await QRCode.toCanvas(qrCanvas, link, {
+        width: 248,
+        margin: 1,
+        color: { dark: "#0b0e14", light: "#ffffff" },
+      });
+    } catch (error) {
+      log(`qr: ${String(error)}`);
+    }
+  });
+
+  await register<string>("pairing-sas", (event) => {
+    sasDigits.textContent = event.payload;
+    sasWrap.classList.remove("hidden");
+    confirmButton.disabled = false;
+  });
+
+  await register<string>("paired", (event) => {
+    log(event.payload);
+    void refresh();
+    setTimeout(closeModal, 1500);
+  });
+
+  await register<string>("pairing-error", (event) => {
+    pairError.textContent = event.payload;
+    log(event.payload);
+  });
+
+  await register<string>("target-log", (event) => {
+    log(event.payload);
+    if (event.payload.includes("authenticated") || event.payload.includes("session")) {
+      void refresh();
+    }
+  });
+
+  await register<string>("target-error", (event) => {
+    log(event.payload);
+  });
+
   setInterval(() => void refresh(), 5000);
   log("desktop shell ready");
 }
