@@ -4,6 +4,13 @@
 //! The public surface stays platform-neutral so the session layer never
 //! branches on the host OS.
 
+/// macOS backend.
+#[cfg(target_os = "macos")]
+pub mod macos;
+
+#[cfg(target_os = "macos")]
+pub use macos::{accessibility_trusted, displays, open_accessibility_settings, Injector};
+
 /// Injection backends this build can use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {

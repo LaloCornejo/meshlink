@@ -17,6 +17,7 @@ directories = "6"
 futures-util.workspace = true
 hex.workspace = true
 meshlink-crypto = { path = "../meshlink-crypto" }
+meshlink-input = { path = "../meshlink-input" }
 meshlink-net = { path = "../meshlink-net" }
 meshlink-proto = { path = "../meshlink-proto" }
 qrcode = "0.14"

@@ -5,6 +5,7 @@
 //! - `browse` discovers peers.
 //! - `echo` connects to a peer and checks the round trip.
 
+mod input;
 mod pair;
 mod session;
 mod store;
@@ -41,6 +42,14 @@ enum Command {
         url: String,
         #[arg(long, default_value = "meshlink-ping")]
         text: String,
+    },
+    /// Send pointer samples and text to the paired target.
+    Input {
+        #[arg(long, default_value = "meshlink")]
+        text: String,
+        /// Sweep the pointer in a small circle.
+        #[arg(long)]
+        sweep: bool,
     },
     /// Reconnect to the paired target and exchange sealed pings.
     Session {
@@ -94,6 +103,7 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Input { text, sweep } => input::run(&text, sweep).await,
         Command::Session { pings } => session::run(pings).await,
         Command::Pair { link, name, yes } => pair::run(&link, &name, yes).await,
         Command::Echo { url, text } => {

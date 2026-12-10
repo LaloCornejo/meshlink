@@ -103,6 +103,24 @@ cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
 cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
 ```
 
+## macOS input (M2)
+
+Grant Accessibility to the process that runs `meshlinkd`. During development the
+terminal usually inherits the grant. Check with:
+
+```sh
+cargo run -p meshlinkd -- doctor
+```
+
+Start the target and send a pointer sweep plus text:
+
+```sh
+cargo run -p meshlinkd -- target --name "Mac"
+cargo run -p meshlink-probe -- input --sweep --text "meshlink"
+```
+
+Input data is a sealed 36-byte UDP datagram: 20-byte header, 16-byte tag.
+
 ## Reconnect and sealed control (M1b)
 
 Start the target after pairing:

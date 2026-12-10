@@ -1,18 +1,29 @@
-//! Reconnect to a paired target, authenticate, and exchange sealed pings.
+//! Reconnect to a paired target, authenticate, and exchange sealed frames.
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::StreamExt;
-use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, PublicIdentity};
+use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, PublicIdentity, SessionKeys};
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{AuthResponse, ControlMessage, Hello, LeaseRequest, Ping, PROTOCOL_VERSION};
-use tokio_tungstenite::connect_async;
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
-#[allow(clippy::too_many_lines)]
-pub async fn run(pings: u32) -> Result<()> {
+use crate::store::TargetRecord;
+
+type ClientSink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
+type ClientStream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
+
+/// Authenticated, sealed control channel.
+pub type ClientControl = SealedControl<ClientSink, ClientStream>;
+
+/// Connect, authenticate, and return the sealed channel plus session keys.
+pub async fn connect() -> Result<(ClientControl, TargetRecord, SessionKeys)> {
     let identity = crate::store::load_or_create_identity()?;
     let target = crate::store::load_target()?;
     let public = identity.public();
@@ -95,8 +106,15 @@ pub async fn run(pings: u32) -> Result<()> {
     }
 
     let shared = ephemeral.agree(&target_ephemeral);
-    let session = derive_session(&shared, &transcript);
-    let mut control = SealedControl::new(sink, source, &session, Role::Controller);
+    let keys = derive_session(&shared, &transcript);
+    let control = SealedControl::new(sink, source, &keys, Role::Controller);
+    Ok((control, target, keys))
+}
+
+/// Ping the target and request one lease.
+#[allow(clippy::too_many_lines)]
+pub async fn run(pings: u32) -> Result<()> {
+    let (mut control, target, _keys) = connect().await?;
     println!("authenticated with {}", target.name);
 
     for index in 0..pings {
@@ -130,7 +148,7 @@ pub async fn run(pings: u32) -> Result<()> {
     Ok(())
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))

@@ -393,6 +393,14 @@ Nothing else starts until this plan is confirmed.
 - iOS app: SwiftUI scanner, paste fallback, Keychain identity, paired device list.
 - Pending: Xcode project generation, simulator build, and an on-device camera test.
 
+### M2 — in progress
+
+- macOS injection: pointer move, buttons, scroll, Unicode text, HID keycode map, modifier flags.
+- Sealed UDP input with a replay window, wired into the target loop.
+- `meshlinkd doctor` reports Accessibility and displays.
+- Verified: a probe sweep moved the real cursor from 557,483 to 1114,625.
+- Pending: text verification on hardware and the iOS trackpad/keyboard UI.
+
 ### M1b — in progress
 
 - Sealed control frames after `auth_ok`, counter nonces, replay window.

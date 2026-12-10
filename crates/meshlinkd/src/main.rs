@@ -37,6 +37,8 @@ enum Command {
         #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
         port: u16,
     },
+    /// Print local state and permissions.
+    Doctor,
     /// Print a pairing QR code and accept one controller.
     Pair {
         /// Friendly name shown to controllers.
@@ -74,6 +76,36 @@ async fn main() -> Result<()> {
             meshlink_net::run_echo_server(port).await
         }
         Command::Target { name, port } => target::run(name, port).await,
+        Command::Doctor => {
+            println!("protocol     {}", meshlink_proto::PROTOCOL_VERSION);
+            println!("data         {}", store::data_dir()?.display());
+            let identity = store::load_or_create_identity()?;
+            println!(
+                "device       {}",
+                hex::encode(identity.public().fingerprint())
+            );
+            println!("peers        {}", store::PeerStore::load()?.peers.len());
+            println!(
+                "accessibility {}",
+                if meshlink_input::accessibility_trusted() {
+                    "granted"
+                } else {
+                    "MISSING: add this binary in System Settings > Privacy & Security > Accessibility"
+                }
+            );
+            for display in meshlink_input::displays() {
+                println!(
+                    "display {}  {}x{} at ({}, {}) primary={}",
+                    display.id,
+                    display.width,
+                    display.height,
+                    display.x,
+                    display.y,
+                    display.primary
+                );
+            }
+            Ok(())
+        }
         Command::Pair {
             name,
             port,

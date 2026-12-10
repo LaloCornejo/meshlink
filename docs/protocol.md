@@ -152,7 +152,7 @@ header[20] | tag[16]
 - The header stays in plaintext so a receiver can drop stale packets before
   spending CPU on AEAD.
 
-The sender repeats each `button` transition three times, 2 ms apart, so a lost
+The sealed datagram is always 36 bytes. The sender repeats each `button` transition three times, 2 ms apart, so a lost
 click does not need a retransmission round trip. Duplicates are detected by
 sequence.
 

@@ -3,7 +3,7 @@
 //! Input injection arrives in M2. M1b proves the authenticated, sealed channel
 //! and the keepalive.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -11,11 +11,14 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use futures_util::StreamExt;
 use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, Identity, PublicIdentity};
+use meshlink_input::{accessibility_trusted, Injector};
+use meshlink_net::input::InputOpener;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
-    AuthChallenge, AuthOk, ControlMessage, ErrorMsg, HelloOk, LeaseGrant, Pong, PROTOCOL_VERSION,
+    AuthChallenge, AuthOk, ControlMessage, ErrorMsg, HelloOk, InputKind, LeaseGrant, Pong,
+    PROTOCOL_VERSION,
 };
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use crate::store::{self, PeerStore, StoredPeer};
 
@@ -24,14 +27,34 @@ pub async fn run(name: String, port: u16) -> Result<()> {
     let identity = Arc::new(store::load_or_create_identity()?);
     let public = identity.public();
     let device_id = hex::encode(public.fingerprint());
+    let injector = Arc::new(Injector::new());
+    let active_input: Arc<Mutex<Option<InputOpener>>> = Arc::new(Mutex::new(None));
     let _advertisement = meshlink_net::advertise(&name, port, 0b11)?;
     let listener = TcpListener::bind(("0.0.0.0", port))
         .await
         .with_context(|| format!("bind tcp {port}"))?;
 
+    let udp_active = Arc::clone(&active_input);
+    let udp_injector = Arc::clone(&injector);
+    tokio::spawn(async move {
+        if let Err(error) = udp_loop(udp_active, udp_injector).await {
+            eprintln!("UDP input stopped: {error:#}");
+        }
+    });
+
     println!("meshlink target");
     println!("  device:      {name} ({device_id})");
-    println!("  listen:      0.0.0.0:{port}");
+    println!(
+        "  listen:      0.0.0.0:{port} + udp {}",
+        meshlink_proto::DATA_PORT
+    );
+    println!("  displays:    {}", meshlink_input::displays().len());
+    if accessibility_trusted() {
+        println!("  accessibility: granted");
+    } else {
+        println!("  accessibility: MISSING");
+        println!("  add this binary in System Settings > Privacy & Security > Accessibility");
+    }
     println!("  pairing:     run `meshlinkd pair` to add a controller");
 
     loop {
@@ -39,8 +62,19 @@ pub async fn run(name: String, port: u16) -> Result<()> {
         let identity = Arc::clone(&identity);
         let device_id = device_id.clone();
         let session_name = name.clone();
+        let session_injector = Arc::clone(&injector);
+        let session_input = Arc::clone(&active_input);
         tokio::spawn(async move {
-            match handle(tcp, &session_name, &device_id, &identity).await {
+            match handle(
+                tcp,
+                &session_name,
+                &device_id,
+                &identity,
+                &session_injector,
+                &session_input,
+            )
+            .await
+            {
                 Ok(()) => println!("session from {addr} closed"),
                 Err(error) => println!("session from {addr} rejected: {error:#}"),
             }
@@ -48,7 +82,14 @@ pub async fn run(name: String, port: u16) -> Result<()> {
     }
 }
 
-async fn handle(tcp: TcpStream, name: &str, device_id: &str, identity: &Identity) -> Result<()> {
+async fn handle(
+    tcp: TcpStream,
+    name: &str,
+    device_id: &str,
+    identity: &Identity,
+    injector: &Injector,
+    active_input: &Mutex<Option<InputOpener>>,
+) -> Result<()> {
     let ws = tokio_tungstenite::accept_async(tcp)
         .await
         .context("websocket handshake")?;
@@ -143,7 +184,38 @@ async fn handle(tcp: TcpStream, name: &str, device_id: &str, identity: &Identity
     .await?;
 
     println!("authenticated {} ({})", peer.name, peer.device_id);
-    serve(&mut sink, &mut source, &session, &peer).await
+    *active_input.lock().expect("active input") = Some(InputOpener::new(&session.input_c2s));
+    println!("input channel active");
+    let result = serve(&mut sink, &mut source, &session, &peer, injector).await;
+    *active_input.lock().expect("active input") = None;
+    println!("input channel cleared");
+    result
+}
+
+async fn udp_loop(active: Arc<Mutex<Option<InputOpener>>>, injector: Arc<Injector>) -> Result<()> {
+    let socket = UdpSocket::bind(("0.0.0.0", meshlink_proto::DATA_PORT))
+        .await
+        .with_context(|| format!("bind udp {}", meshlink_proto::DATA_PORT))?;
+    let mut buffer = [0_u8; 64];
+    let mut moves = 0_u64;
+    loop {
+        let (len, _) = socket.recv_from(&mut buffer).await.context("recv udp")?;
+        let packet = {
+            let mut guard = active.lock().expect("active input");
+            guard
+                .as_mut()
+                .and_then(|opener| opener.open(&buffer[..len]).ok())
+        };
+        if let Some(packet) = packet {
+            if packet.kind == InputKind::Move {
+                injector.move_pointer(u32::from(packet.display), packet.x, packet.y);
+                moves += 1;
+                if moves % 24 == 0 {
+                    println!("{moves} pointer samples applied");
+                }
+            }
+        }
+    }
 }
 
 async fn serve<Si, St>(
@@ -151,6 +223,7 @@ async fn serve<Si, St>(
     source: &mut St,
     session: &meshlink_crypto::SessionKeys,
     peer: &StoredPeer,
+    injector: &Injector,
 ) -> Result<()>
 where
     Si: futures_util::Sink<tokio_tungstenite::tungstenite::Message> + Unpin,
@@ -180,17 +253,21 @@ where
                     }))
                     .await?;
             }
-            Ok(ControlMessage::Key(_) | ControlMessage::Button(_) | ControlMessage::Scroll(_)) => {
-                events += 1;
-                if events % 120 == 0 {
-                    println!("{events} input events from {}", peer.name);
-                }
+            Ok(ControlMessage::Key(key)) => {
+                injector.key(&key);
+                events = count(events, peer);
+            }
+            Ok(ControlMessage::Button(button)) => {
+                injector.button(&button);
+                events = count(events, peer);
+            }
+            Ok(ControlMessage::Scroll(scroll)) => {
+                injector.scroll(&scroll);
+                events = count(events, peer);
             }
             Ok(ControlMessage::Text(text)) => {
-                events += 1;
-                if !text.text.is_empty() {
-                    println!("text from {}: {} bytes", peer.name, text.text.len());
-                }
+                injector.text(&text);
+                events = count(events, peer);
             }
             Ok(ControlMessage::LeaseRelease(_) | ControlMessage::Error(_)) => {}
             Ok(other) => println!("unhandled message: {other:?}"),
@@ -200,6 +277,14 @@ where
             }
         }
     }
+}
+
+fn count(events: u64, peer: &StoredPeer) -> u64 {
+    let next = events + 1;
+    if next % 120 == 0 {
+        println!("{next} input events from {}", peer.name);
+    }
+    next
 }
 
 async fn send_error<Si>(sink: &mut Si, code: &str, message: &str)
