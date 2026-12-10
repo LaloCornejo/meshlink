@@ -133,6 +133,10 @@ Incoming files land in `~/Downloads/meshlink`. The target verifies SHA-256
 before it reports success. On iPhone, the remote screen has a menu with
 Send clipboard, Get clipboard, and Send file.
 
+## Testing
+
+See `docs/testing.md` for the hardware checklist for the phone and the PC.
+
 ## Windows target (M3)
 
 Build on the PC with the MSVC toolchain:
