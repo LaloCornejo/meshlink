@@ -56,7 +56,7 @@ Version 1 works on one local network. A routerless mode comes later, behind a tr
 | Reach | Same LAN only. No internet relay, no accounts. |
 | Control model | Session/picker plus trackpad on touch. Edge switching with a layout canvas on desktop. |
 | Pairing | Animated particle cloud with an encoded key. Camera scan. QR and 6-digit SAS fallback. |
-| Desktop stack | Tauri v2 plus a web UI. Input timing in native Rust. |
+| Desktop stack | Native SwiftUI Mac app for target and edge control. Rust `meshlinkd` for Windows. The Tauri shell is legacy. |
 | Apple stack | SwiftUI, Metal, AVFoundation, CryptoKit, Network.framework. |
 | Minimum OS | iOS/iPadOS 26.0. macOS 15.0. Windows 10 1903+ and Windows 11. |
 | Distribution | Personal sideload. App Store later. |
@@ -297,8 +297,10 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 - **Done when:** the iPad controls the PC with the same feature set as the Mac.
 
 ### M4 — Edge switching (8 days)
-- `CGEventTap` and `WH_MOUSE_LL` capture with suppression.
+- macOS `CGEventTap` capture in the Swift app; `WH_MOUSE_LL` and `WH_KEYBOARD_LL` in the Windows daemon.
+- Swift pair-client for Mac-to-PC pairing, plus an edge controller session.
 - Layout canvas, edge geometry, lease protocol, HUD, stuck-key recovery.
+- Keyed input openers so the phone and the edge controller coexist.
 - **Done when:** the Mac cursor crosses onto the PC and back. Copy-paste shortcuts arrive at the right machine. No stuck modifiers after a cable pull.
 
 ### M5 — Clipboard and files (8 days)
@@ -415,6 +417,7 @@ Nothing else starts until this plan is confirmed.
 - Swift Mac target M7b: Network.framework WebSocket server, hello/challenge auth, sealed control frames, UDP pointer input, CGEvent injection, clipboard text, file transfer, and QR pairing. The app reuses the Rust identity seed and peer store on first run, so the paired phone keeps working.
 - Verified on 2026-12-10: the iPhone connects to the Swift target over Tailscale and controls the Mac with cursor, mouse, and keyboard. The Rust daemon is stopped on macOS and remains the Windows target.
 - iOS client: alpha app icon, liquid glass control shelf that morphs from a static 3-line button, quick reconnect, connection-loss banner, device-specific hardware icons, a redesigned device page with a session log, top-right disconnect, and a pinned bottom action bar. Accent is pastel violet. Built with xtool on the iOS 27 SDK; deployment target is iOS 26.
+- Next M4a: pair the Mac app to the PC, add the Swift `CGEventTap` edge client, accept the edge controller on Windows, and test the right-edge Mac-to-PC crossing. Then M4b (Windows hooks, PC-to-Mac), M4c (layout wiring, lease arbitration, sleep and stuck-key recovery).
 - Pending: QR pairing test on a fresh device, edge forwarding, in-app viewer, multi-monitor, packaging.
 
 ### M1b — in progress
