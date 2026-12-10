@@ -16,11 +16,13 @@ clap.workspace = true
 directories = "6"
 futures-util.workspace = true
 hex.workspace = true
+meshlink-clipboard = { path = "../meshlink-clipboard" }
 meshlink-crypto = { path = "../meshlink-crypto" }
 meshlink-input = { path = "../meshlink-input" }
 meshlink-net = { path = "../meshlink-net" }
 meshlink-proto = { path = "../meshlink-proto" }
 qrcode = "0.14"
+sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

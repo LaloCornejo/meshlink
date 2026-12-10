@@ -103,6 +103,18 @@ cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
 cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
 ```
 
+## Clipboard and files (M5)
+
+```sh
+cargo run -p meshlink-probe -- clipboard --text "hello from the phone"
+cargo run -p meshlink-probe -- clipboard --get
+cargo run -p meshlink-probe -- file --path ./Cargo.toml
+```
+
+Incoming files land in `~/Downloads/meshlink`. The target verifies SHA-256
+before it reports success. On iPhone, the remote screen has a menu with
+Send clipboard, Get clipboard, and Send file.
+
 ## Desktop app
 
 The Tauri app starts the target, shows the pairing QR, lists paired controllers,

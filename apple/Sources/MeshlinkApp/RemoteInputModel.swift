@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -29,6 +30,7 @@ final class RemoteInputModel: ObservableObject {
 
     @Published private(set) var armed: Set<UInt16> = []
     @Published private(set) var cursor = CGPoint(x: 0.5, y: 0.5)
+    @Published private(set) var notice: String?
 
     private let control: SealedChannel
     private let udp: UDPInputSender
@@ -161,6 +163,119 @@ final class RemoteInputModel: ObservableObject {
         guard let json = try? WireCodec.encode(value) else { return }
         Task {
             try? await control.send(json)
+        }
+    }
+
+    private func sendNow<T: Encodable>(_ value: T) async throws {
+        try await control.send(try WireCodec.encode(value))
+    }
+
+    private func receive<T: Decodable>(_ type: T.Type) async throws -> T {
+        try WireCodec.decode(type, from: try await control.receive())
+    }
+
+    private func setNotice(_ text: String) {
+        notice = text
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if notice == text {
+                notice = nil
+            }
+        }
+    }
+
+    // MARK: Clipboard and files
+
+    func pushClipboard() {
+        guard let text = UIPasteboard.general.string, !text.isEmpty else {
+            setNotice("Clipboard is empty.")
+            return
+        }
+        send(
+            ClipboardDataOut(
+                kind: "text",
+                data: Data(text.utf8).base64EncodedString()
+            )
+        )
+        setNotice("Clipboard sent.")
+    }
+
+    func pullClipboard() {
+        Task {
+            do {
+                try await sendNow(ClipboardRequestOut(kind: "text"))
+                let reply: ClipboardDataIn = try await receive(ClipboardDataIn.self)
+                guard
+                    let data = Data(base64Encoded: reply.data),
+                    let text = String(data: data, encoding: .utf8)
+                else {
+                    throw PairingError.remote("Clipboard payload is not text.")
+                }
+                UIPasteboard.general.string = text
+                setNotice("Clipboard received.")
+            } catch {
+                setNotice(error.localizedDescription)
+            }
+        }
+    }
+
+    func sendFile(_ url: URL) {
+        Task {
+            do {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer {
+                    if scoped {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+                let data = try Data(contentsOf: url)
+                let digest = SHA256.hash(data: data)
+                    .map { String(format: "%02x", $0) }
+                    .joined()
+                let transferID = UInt64(Date().timeIntervalSince1970 * 1000)
+
+                try await sendNow(
+                    FileOfferOut(
+                        transferID: transferID,
+                        name: url.lastPathComponent,
+                        size: UInt64(data.count),
+                        sha256: digest
+                    )
+                )
+
+                var offset: UInt64 = 0
+                while true {
+                    let reply: FileAcceptIn = try await receive(FileAcceptIn.self)
+                    if reply.transferID == transferID {
+                        offset = reply.offset
+                        break
+                    }
+                }
+
+                var cursor = Int(offset)
+                while cursor < data.count {
+                    let end = min(cursor + 262_144, data.count)
+                    try await sendNow(
+                        FileChunkOut(
+                            transferID: transferID,
+                            offset: UInt64(cursor),
+                            data: data[cursor ..< end].base64EncodedString()
+                        )
+                    )
+                    cursor = end
+                }
+
+                try await sendNow(FileDoneOut(transferID: transferID, sha256: digest))
+                while true {
+                    let done: FileDoneIn = try await receive(FileDoneIn.self)
+                    if done.transferID == transferID {
+                        setNotice("File sent, checksum verified.")
+                        break
+                    }
+                }
+            } catch {
+                setNotice(error.localizedDescription)
+            }
         }
     }
 

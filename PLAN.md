@@ -401,6 +401,10 @@ Nothing else starts until this plan is confirmed.
 - Verified: a probe sweep moved the real cursor from 557,483 to 1114,625.
 - iOS remote screen: trackpad gestures (move, tap, two-finger scroll, long-press drag), custom keyboard with sticky modifiers, hardware key mapping, Unicode text sheet, and the UDP sender.
 - Desktop app: target lifecycle, pairing QR, SAS confirmation, paired controller list, Accessibility status, activity log. Pairing uses a separate port so the target stays up.
+- Clipboard: text and PNG values, explicit push and pull, SHA-256 digests.
+- Files: 256 KiB chunks over the sealed control channel, resume offset, checksum verification, saved to `~/Downloads/meshlink`.
+- iOS: toolbar menu for clipboard push/pull and the file importer.
+- Verified: clipboard round-trip on the Mac, and a file transfer with matching SHA-256.
 - Pending: text verification on hardware and the iOS device test.
 
 ### M1b — in progress

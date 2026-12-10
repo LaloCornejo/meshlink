@@ -83,6 +83,7 @@ pub enum ControlMessage {
     Scroll(ScrollEvent),
     Text(TextEvent),
     ClipboardOffer(ClipboardOffer),
+    ClipboardRequest(ClipboardRequest),
     ClipboardData(ClipboardData),
     FileOffer(FileOffer),
     FileAccept(FileAccept),
@@ -220,6 +221,11 @@ pub struct ClipboardOffer {
     pub kind: String,
     pub size: u32,
     pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardRequest {
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

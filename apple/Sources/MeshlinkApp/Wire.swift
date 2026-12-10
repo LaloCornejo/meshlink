@@ -244,3 +244,93 @@ struct TextEventOut: Encodable {
         case text
     }
 }
+
+
+struct ClipboardDataOut: Encodable {
+    let t = "clipboard_data"
+    let kind: String
+    let data: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case kind
+        case data
+    }
+}
+
+struct ClipboardRequestOut: Encodable {
+    let t = "clipboard_request"
+    let kind: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case kind
+    }
+}
+
+struct ClipboardDataIn: Decodable {
+    let kind: String
+    let data: String
+}
+
+struct FileOfferOut: Encodable {
+    let t = "file_offer"
+    let transferID: UInt64
+    let name: String
+    let size: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case name
+        case size
+        case sha256
+    }
+}
+
+struct FileAcceptIn: Decodable {
+    let transferID: UInt64
+    let offset: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case transferID = "transfer_id"
+        case offset
+    }
+}
+
+struct FileChunkOut: Encodable {
+    let t = "file_chunk"
+    let transferID: UInt64
+    let offset: UInt64
+    let data: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case offset
+        case data
+    }
+}
+
+struct FileDoneOut: Encodable {
+    let t = "file_done"
+    let transferID: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case sha256
+    }
+}
+
+struct FileDoneIn: Decodable {
+    let transferID: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case transferID = "transfer_id"
+        case sha256
+    }
+}

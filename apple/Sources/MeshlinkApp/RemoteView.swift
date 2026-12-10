@@ -1,10 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct RemoteView: View {
     @StateObject private var model: RemoteInputModel
     @State private var keyboardVisible = true
     @State private var showText = false
     @State private var text = ""
+    @State private var showFileImporter = false
 
     init(remote: RemoteSession) {
         _model = StateObject(wrappedValue: RemoteInputModel(remote: remote))
@@ -58,6 +60,25 @@ struct RemoteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        model.pushClipboard()
+                    } label: {
+                        Label("Send clipboard", systemImage: "doc.on.clipboard")
+                    }
+                    Button {
+                        model.pullClipboard()
+                    } label: {
+                        Label("Get clipboard", systemImage: "arrow.down.doc")
+                    }
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("Send file", systemImage: "paperclip")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
                 Button {
                     keyboardVisible.toggle()
                 } label: {
@@ -75,6 +96,25 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showText) {
             textSheet
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                model.sendFile(url)
+            }
+        }
+        .overlay(alignment: .top) {
+            if let notice = model.notice {
+                Text(notice)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.top, 8)
+            }
         }
         .onDisappear {
             model.stop()

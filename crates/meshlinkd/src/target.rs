@@ -3,6 +3,10 @@
 //! Input injection arrives in M2. M1b proves the authenticated, sealed channel
 //! and the keepalive.
 
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -15,9 +19,10 @@ use meshlink_input::{accessibility_trusted, Injector};
 use meshlink_net::input::InputOpener;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
-    AuthChallenge, AuthOk, ControlMessage, ErrorMsg, HelloOk, InputKind, LeaseGrant, Pong,
-    PROTOCOL_VERSION,
+    AuthChallenge, AuthOk, ClipboardData, ControlMessage, ErrorMsg, FileAccept, FileDone, HelloOk,
+    InputKind, LeaseGrant, Pong, PROTOCOL_VERSION,
 };
+use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use crate::store::{self, PeerStore, StoredPeer};
@@ -218,6 +223,7 @@ async fn udp_loop(active: Arc<Mutex<Option<InputOpener>>>, injector: Arc<Injecto
     }
 }
 
+#[allow(clippy::too_many_lines)]
 async fn serve<Si, St>(
     sink: &mut Si,
     source: &mut St,
@@ -237,6 +243,7 @@ where
 {
     let mut control = SealedControl::new(sink, source, session, Role::Target);
     let mut events = 0_u64;
+    let mut transfers: HashMap<u64, Transfer> = HashMap::new();
     loop {
         match control.recv().await {
             Ok(ControlMessage::Ping(ping)) => {
@@ -269,6 +276,108 @@ where
                 injector.text(&text);
                 events = count(events, peer);
             }
+            Ok(ControlMessage::ClipboardRequest(request)) => {
+                let wanted = request.kind.clone();
+                let content = tokio::task::spawn_blocking(meshlink_clipboard::read).await??;
+                match content {
+                    Some(content) if wanted == "any" || wanted == content.kind() => {
+                        control
+                            .send(&ControlMessage::ClipboardData(ClipboardData {
+                                kind: content.kind().to_owned(),
+                                data: STANDARD.encode(content.bytes()),
+                            }))
+                            .await?;
+                    }
+                    _ => {
+                        control
+                            .send(&ControlMessage::Error(ErrorMsg {
+                                code: "clipboard".into(),
+                                message: "clipboard is empty or has another kind".into(),
+                            }))
+                            .await?;
+                    }
+                }
+            }
+            Ok(ControlMessage::ClipboardData(data)) => {
+                let bytes = STANDARD.decode(&data.data).context("clipboard base64")?;
+                let content = if data.kind == "png" {
+                    meshlink_clipboard::Content::Png(bytes)
+                } else {
+                    meshlink_clipboard::Content::Text(String::from_utf8(bytes)?)
+                };
+                let kind = content.kind();
+                match tokio::task::spawn_blocking(move || meshlink_clipboard::write(&content))
+                    .await?
+                {
+                    Ok(()) => println!("clipboard updated from {} ({kind})", peer.name),
+                    Err(error) => println!("clipboard write failed: {error:#}"),
+                }
+            }
+            Ok(ControlMessage::FileOffer(offer)) => {
+                let directory = downloads_dir().join("meshlink");
+                std::fs::create_dir_all(&directory)?;
+                let path = directory.join(safe_name(&offer.name));
+                let file = File::create(&path)?;
+                transfers.insert(
+                    offer.transfer_id,
+                    Transfer {
+                        file,
+                        hasher: Sha256::new(),
+                        path: path.clone(),
+                        received: 0,
+                    },
+                );
+                println!(
+                    "receiving {} ({} bytes) into {}",
+                    offer.name,
+                    offer.size,
+                    path.display()
+                );
+                control
+                    .send(&ControlMessage::FileAccept(FileAccept {
+                        transfer_id: offer.transfer_id,
+                        offset: 0,
+                    }))
+                    .await?;
+            }
+            Ok(ControlMessage::FileChunk(chunk)) => {
+                let Some(transfer) = transfers.get_mut(&chunk.transfer_id) else {
+                    continue;
+                };
+                if chunk.offset != transfer.received {
+                    transfer.file.seek(SeekFrom::Start(chunk.offset))?;
+                    transfer.received = chunk.offset;
+                }
+                let bytes = STANDARD.decode(&chunk.data).context("chunk base64")?;
+                transfer.file.write_all(&bytes)?;
+                transfer.hasher.update(&bytes);
+                transfer.received += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+            }
+            Ok(ControlMessage::FileDone(done)) => {
+                let Some(mut transfer) = transfers.remove(&done.transfer_id) else {
+                    continue;
+                };
+                transfer.file.flush()?;
+                drop(transfer.file);
+                let digest = hex::encode(transfer.hasher.finalize());
+                if digest == done.sha256 {
+                    println!("file saved: {}", transfer.path.display());
+                    control
+                        .send(&ControlMessage::FileDone(FileDone {
+                            transfer_id: done.transfer_id,
+                            sha256: digest,
+                        }))
+                        .await?;
+                } else {
+                    let _ = std::fs::remove_file(&transfer.path);
+                    control
+                        .send(&ControlMessage::Error(ErrorMsg {
+                            code: "file".into(),
+                            message: "checksum mismatch".into(),
+                        }))
+                        .await?;
+                }
+            }
             Ok(ControlMessage::LeaseRelease(_) | ControlMessage::Error(_)) => {}
             Ok(other) => println!("unhandled message: {other:?}"),
             Err(error) => {
@@ -276,6 +385,32 @@ where
                 return Ok(());
             }
         }
+    }
+}
+
+struct Transfer {
+    file: File,
+    hasher: Sha256,
+    path: PathBuf,
+    received: u64,
+}
+
+fn downloads_dir() -> PathBuf {
+    directories::UserDirs::new()
+        .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+fn safe_name(name: &str) -> String {
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("file")
+        .replace("..", "_");
+    if base.is_empty() {
+        "file".to_owned()
+    } else {
+        base
     }
 }
 

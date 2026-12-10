@@ -5,6 +5,8 @@
 //! - `browse` discovers peers.
 //! - `echo` connects to a peer and checks the round trip.
 
+mod clipboard;
+mod file;
 mod input;
 mod pair;
 mod session;
@@ -42,6 +44,18 @@ enum Command {
         url: String,
         #[arg(long, default_value = "meshlink-ping")]
         text: String,
+    },
+    /// Push or pull clipboard text.
+    Clipboard {
+        #[arg(long)]
+        get: bool,
+        #[arg(long)]
+        text: Option<String>,
+    },
+    /// Send a file to the paired target.
+    File {
+        #[arg(long)]
+        path: std::path::PathBuf,
     },
     /// Send pointer samples and text to the paired target.
     Input {
@@ -103,6 +117,8 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Clipboard { get, text } => clipboard::run(get, text).await,
+        Command::File { path } => file::run(&path).await,
         Command::Input { text, sweep } => input::run(&text, sweep).await,
         Command::Session { pings } => session::run(pings).await,
         Command::Pair { link, name, yes } => pair::run(&link, &name, yes).await,
