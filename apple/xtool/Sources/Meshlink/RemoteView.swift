@@ -9,7 +9,6 @@ struct RemoteView: View {
     @State private var showText = false
     @State private var text = ""
     @State private var showFileImporter = false
-    @State private var showActions = false
     @State private var headerExpanded = false
     @State private var lastToggle = Date.distantPast
     @State private var headerContentVisible = false
@@ -75,28 +74,6 @@ struct RemoteView: View {
         }
         .sheet(isPresented: $showText) {
             textSheet
-        }
-        .confirmationDialog("Remote actions", isPresented: $showActions, titleVisibility: .hidden) {
-            Button {
-                showText = true
-            } label: {
-                Label("Send text", systemImage: "character.cursor.ibeam")
-            }
-            Button {
-                model.pushClipboard()
-            } label: {
-                Label("Send clipboard", systemImage: "doc.on.clipboard")
-            }
-            Button {
-                model.pullClipboard()
-            } label: {
-                Label("Get clipboard", systemImage: "arrow.down.doc")
-            }
-            Button {
-                showFileImporter = true
-            } label: {
-                Label("Send file", systemImage: "paperclip")
-            }
         }
         .fileImporter(
             isPresented: $showFileImporter,
@@ -250,9 +227,7 @@ struct RemoteView: View {
                 ) {
                     keyboardVisible.toggle()
                 }
-                headerIcon("ellipsis", "More") {
-                    showActions = true
-                }
+                moreMenu
             }
             .padding(.horizontal, 8)
             .opacity(headerContentVisible ? 1 : 0)
@@ -262,6 +237,39 @@ struct RemoteView: View {
         .glassEffect(.regular.tint(.white.opacity(0.05)), in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button {
+                showText = true
+            } label: {
+                Label("Send text", systemImage: "character.cursor.ibeam")
+            }
+            Button {
+                model.pushClipboard()
+            } label: {
+                Label("Send clipboard", systemImage: "doc.on.clipboard")
+            }
+            Button {
+                model.pullClipboard()
+            } label: {
+                Label("Get clipboard", systemImage: "arrow.down.doc")
+            }
+            Button {
+                showFileImporter = true
+            } label: {
+                Label("Send file", systemImage: "paperclip")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel("More")
     }
 
     private func menuGlyph(size: CGFloat) -> some View {
