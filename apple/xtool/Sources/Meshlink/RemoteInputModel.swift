@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import MeshlinkKit
 import SwiftUI
 import UIKit
 

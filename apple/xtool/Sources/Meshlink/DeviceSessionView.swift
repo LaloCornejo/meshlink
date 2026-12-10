@@ -1,4 +1,5 @@
 import SwiftUI
+import MeshlinkKit
 
 struct DeviceSessionView: View {
     let peer: PeerRecord

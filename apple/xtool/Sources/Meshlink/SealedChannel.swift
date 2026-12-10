@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 
 /// Authenticated controller channel. Seals every frame after auth_ok.
 actor SealedChannel {

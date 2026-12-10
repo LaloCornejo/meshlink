@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "Meshlink",
+    name: "MeshlinkKit",
     platforms: [
         .macOS(.v15),
-        .iOS(.v26),
+        .iOS(.v17),
     ],
     products: [
         .library(name: "MeshlinkKit", targets: ["MeshlinkKit"]),

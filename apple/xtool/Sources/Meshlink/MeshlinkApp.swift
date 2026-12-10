@@ -1,4 +1,5 @@
 import SwiftUI
+import MeshlinkKit
 
 @main
 struct MeshlinkApp: App {

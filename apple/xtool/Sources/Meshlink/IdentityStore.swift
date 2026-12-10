@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 import Security
 
 /// Identity seed in the Keychain. One identity per install.

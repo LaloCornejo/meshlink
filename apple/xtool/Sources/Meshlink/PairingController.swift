@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 import UIKit
 
 /// Drives the first-pair handshake. One instance per pairing attempt.

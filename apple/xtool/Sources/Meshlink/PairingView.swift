@@ -1,4 +1,5 @@
 import SwiftUI
+import MeshlinkKit
 
 struct PairingView: View {
     @Environment(\.dismiss) private var dismiss

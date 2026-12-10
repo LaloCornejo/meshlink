@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 import UIKit
 
 /// Reconnect to a paired target and prove the sealed session.

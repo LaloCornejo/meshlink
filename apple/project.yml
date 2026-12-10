@@ -1,4 +1,8 @@
 name: Meshlink
+packages:
+  MeshlinkKit:
+    path: .
+
 options:
   bundleIdPrefix: com.lalocornejo
   deploymentTarget:
@@ -21,8 +25,10 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: Sources/MeshlinkApp
-      - path: Sources/MeshlinkKit
+      - path: xtool/Sources/Meshlink
+    dependencies:
+      - package: MeshlinkKit
+        product: MeshlinkKit
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lalocornejo.meshlink

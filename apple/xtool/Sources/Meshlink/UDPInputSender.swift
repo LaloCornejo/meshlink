@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 import Network
 
 /// Sends sealed pointer samples over UDP.

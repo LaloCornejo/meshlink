@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 
 /// Decoded `meshlink://pair` link from the QR code.
 struct QRPayload {
