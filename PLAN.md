@@ -414,6 +414,7 @@ Nothing else starts until this plan is confirmed.
 - Mac client M7a: native SwiftUI app in `apple/mac/` — Observatory visual world, freeform screen docking canvas, layout persistence, Bonjour discovery, local Ed25519 identity, permission status. The Mac app supersedes the Tauri shell on macOS.
 - Swift Mac target M7b: Network.framework WebSocket server, hello/challenge auth, sealed control frames, UDP pointer input, CGEvent injection, clipboard text, file transfer, and QR pairing. The app reuses the Rust identity seed and peer store on first run, so the paired phone keeps working.
 - Verified on 2026-12-10: the iPhone connects to the Swift target over Tailscale and controls the Mac with cursor, mouse, and keyboard. The Rust daemon is stopped on macOS and remains the Windows target.
+- iOS client: alpha app icon, liquid glass control shelf that morphs from a static 3-line button, quick reconnect, connection-loss banner, device-specific hardware icons, a redesigned device page with a session log, top-right disconnect, and a pinned bottom action bar. Accent is pastel violet. Built with xtool on the iOS 27 SDK; deployment target is iOS 26.
 - Pending: QR pairing test on a fresh device, edge forwarding, in-app viewer, multi-monitor, packaging.
 
 ### M1b — in progress

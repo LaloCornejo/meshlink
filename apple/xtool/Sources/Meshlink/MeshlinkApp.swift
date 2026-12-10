@@ -63,7 +63,7 @@ struct RootView: View {
         VStack(spacing: 18) {
             Image(systemName: "point.3.connected.trianglepath.dotted")
                 .font(.system(size: 54, weight: .light))
-                .foregroundStyle(.cyan)
+                .foregroundStyle(Color.meshAccent)
             Text("No devices yet")
                 .font(.title2.weight(.semibold))
             Text("Pair a Mac or PC to use this phone as a trackpad and keyboard.")
@@ -82,8 +82,8 @@ struct RootView: View {
                 Label("Pair a device", systemImage: "qrcode.viewfinder")
                     .padding(.horizontal, 10)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
+            .buttonStyle(.glassProminent)
+            .tint(Color.meshTint)
             .disabled(identity == nil)
         }
     }
@@ -116,17 +116,28 @@ struct RootView: View {
     }
 
     private func row(_ peer: PeerRecord) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(peer.name)
-                .font(.headline)
-            Text(peer.deviceID)
-                .font(.system(.footnote, design: .monospaced))
-                .foregroundStyle(.secondary)
-            Text(peer.pairedAt, style: .date)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+        HStack(spacing: 12) {
+            Image(systemName: DeviceGlyph.symbol(for: peer.name))
+                .font(.system(size: 18, weight: .regular))
+                .foregroundStyle(Color.meshAccent)
+                .frame(width: 40, height: 40)
+                .glassEffect(
+                    .regular.tint(.white.opacity(0.05)),
+                    in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(peer.name)
+                    .font(.headline)
+                Text(peer.deviceID)
+                    .font(.system(.footnote, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Text(peer.pairedAt, style: .date)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
     }
 
     private func loadIdentity() {

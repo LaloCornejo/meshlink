@@ -93,7 +93,7 @@ struct PairingView: View {
                         .font(.subheadline.weight(.medium))
                 }
                 .padding(.top, 14)
-                .foregroundStyle(.cyan)
+                .foregroundStyle(Color.meshAccent)
             }
             .padding(20)
         }
@@ -106,7 +106,7 @@ struct PairingView: View {
             Text(sas)
                 .font(.system(size: 58, weight: .semibold, design: .monospaced))
                 .tracking(10)
-                .foregroundStyle(.cyan)
+                .foregroundStyle(Color.meshAccent)
                 .padding(.vertical, 6)
             Text("The target shows the same six digits. Continue only if they match.")
                 .font(.subheadline)
@@ -126,8 +126,8 @@ struct PairingView: View {
                     Text("Codes match")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.cyan)
+                .buttonStyle(.glassProminent)
+                .tint(Color.meshTint)
 
                 Button(role: .cancel) {
                     controller.cancel()
@@ -136,7 +136,7 @@ struct PairingView: View {
                     Text("Cancel")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
             }
             .padding(.horizontal, 28)
             .padding(.top, 8)
@@ -163,8 +163,8 @@ struct PairingView: View {
                 Text("Done")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
+            .buttonStyle(.glassProminent)
+            .tint(Color.meshTint)
             .padding(.horizontal, 40)
             .padding(.top, 12)
         }
@@ -188,8 +188,8 @@ struct PairingView: View {
                 Text("Try again")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
+            .buttonStyle(.glassProminent)
+            .tint(Color.meshTint)
             .padding(.horizontal, 40)
             Button("Close") {
                 dismiss()

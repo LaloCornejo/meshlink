@@ -14,23 +14,37 @@ final class SessionController: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var remote: RemoteSession?
+    @Published private(set) var log: [SessionLogEntry] = []
 
     private var channel: ControlChannel?
+    private var generation = 0
 
     func connect(identity: Identity, peer: PeerRecord) {
         if case .connecting = state { return }
+        generation += 1
+        let token = generation
         state = .connecting
-        Task { await run(identity: identity, peer: peer) }
+        appendLog("Connecting to \(peer.host):\(peer.port)")
+        Task { await run(identity: identity, peer: peer, token: token) }
+    }
+
+    func reconnect(identity: Identity, peer: PeerRecord) {
+        disconnect()
+        connect(identity: identity, peer: peer)
     }
 
     func disconnect() {
+        generation += 1
+        if remote != nil || state != .idle {
+            appendLog("Disconnected")
+        }
         Task { await channel?.close() }
         channel = nil
         remote = nil
         state = .idle
     }
 
-    private func run(identity: Identity, peer: PeerRecord) async {
+    private func run(identity: Identity, peer: PeerRecord, token: Int) async {
         do {
             guard let url = URL(string: "ws://\(peer.host):\(peer.port)") else {
                 throw PairingError.badLink
@@ -96,25 +110,44 @@ final class SessionController: ObservableObject {
             let shared = try ephemeral.agree(with: targetEphemeral)
             let keys = deriveSession(shared: shared, transcript: transcript)
             let sealed = SealedChannel(channel: channel, keys: keys)
+            guard token == generation else { return }
             remote = RemoteSession(
                 peer: peer,
                 control: sealed,
                 inputKey: keys.inputClientToServer
             )
             state = .authenticated(milliseconds: 0)
+            appendLog("Authenticated with \(peer.name)")
+            appendLog("Sealed channel ready")
         } catch {
+            guard token == generation else { return }
             state = .failed(error.localizedDescription)
+            appendLog("Failed: \(error.localizedDescription)")
         }
     }
 
     private func next<T: Decodable>(_ channel: ControlChannel) async throws -> T {
         try WireCodec.decode(T.self, from: try await channel.receive())
     }
+
+    private func appendLog(_ text: String) {
+        log.append(SessionLogEntry(date: Date(), text: text))
+        if log.count > 60 {
+            log.removeFirst(log.count - 60)
+        }
+    }
+}
+
+struct SessionLogEntry: Identifiable, Equatable {
+    let id = UUID()
+    let date: Date
+    let text: String
 }
 
 
 /// Everything the remote control screen needs after authentication.
 struct RemoteSession {
+    let id = UUID()
     let peer: PeerRecord
     let control: SealedChannel
     let inputKey: Data

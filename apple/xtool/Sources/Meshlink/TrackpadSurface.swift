@@ -55,14 +55,17 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         let twoPan = UIPanGestureRecognizer(target: self, action: #selector(handleTwoPan(_:)))
         twoPan.minimumNumberOfTouches = 2
         twoPan.maximumNumberOfTouches = 2
+        twoPan.delegate = self
         addGestureRecognizer(twoPan)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.numberOfTouchesRequired = 1
+        tap.delegate = self
         addGestureRecognizer(tap)
 
         let twoTap = UITapGestureRecognizer(target: self, action: #selector(handleTwoTap(_:)))
         twoTap.numberOfTouchesRequired = 2
+        twoTap.delegate = self
         addGestureRecognizer(twoTap)
 
         let long = UILongPressGestureRecognizer(target: self, action: #selector(handleLong(_:)))
@@ -126,6 +129,15 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         default:
             break
         }
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldReceive touch: UITouch
+    ) -> Bool {
+        // The floating glass header sits over the trackpad. Without this, the
+        // UIKit recognizers swallow its taps.
+        touch.location(in: self).y > 64
     }
 
     func gestureRecognizer(

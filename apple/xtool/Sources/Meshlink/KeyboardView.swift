@@ -101,7 +101,7 @@ private struct KeyRow: View {
 
     private func background(for key: KeySpec) -> Color {
         if key.modifier && model.armed.contains(key.usage) {
-            return .cyan.opacity(0.85)
+            return .meshTint.opacity(0.90)
         }
         if key.modifier {
             return .white.opacity(0.16)

@@ -4,13 +4,22 @@ import UniformTypeIdentifiers
 
 struct RemoteView: View {
     @StateObject private var model: RemoteInputModel
+    @Environment(\.dismiss) private var dismiss
     @State private var keyboardVisible = true
     @State private var showText = false
     @State private var text = ""
     @State private var showFileImporter = false
+    @State private var showActions = false
+    @State private var headerExpanded = false
+    @State private var lastToggle = Date.distantPast
+    @State private var headerContentVisible = false
+    @Namespace private var headerNamespace
 
-    init(remote: RemoteSession) {
+    private let onReconnect: () -> Void
+
+    init(remote: RemoteSession, onReconnect: @escaping () -> Void) {
         _model = StateObject(wrappedValue: RemoteInputModel(remote: remote))
+        self.onReconnect = onReconnect
     }
 
     var body: some View {
@@ -34,11 +43,11 @@ struct RemoteView: View {
                     }
                 )
                 .background(
-                    RoundedRectangle(cornerRadius: 18)
-                        .fill(Color.white.opacity(0.04))
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(Color.white.opacity(0.035))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(Color.white.opacity(0.07), lineWidth: 1)
                         )
                 )
                 .padding(.horizontal, 8)
@@ -57,46 +66,37 @@ struct RemoteView: View {
             }
         }
         .background(Color(red: 0.03, green: 0.04, blue: 0.06).ignoresSafeArea())
-        .navigationTitle(model.peer.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        model.pushClipboard()
-                    } label: {
-                        Label("Send clipboard", systemImage: "doc.on.clipboard")
-                    }
-                    Button {
-                        model.pullClipboard()
-                    } label: {
-                        Label("Get clipboard", systemImage: "arrow.down.doc")
-                    }
-                    Button {
-                        showFileImporter = true
-                    } label: {
-                        Label("Send file", systemImage: "paperclip")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                Button {
-                    keyboardVisible.toggle()
-                } label: {
-                    Image(systemName: keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard")
-                }
-                Button {
-                    showText = true
-                } label: {
-                    Image(systemName: "character.cursor.ibeam")
-                }
-            }
+        .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .top) {
+            chrome
         }
         .onKeyPress(phases: [.down, .up]) { press in
             model.hardwareKey(press) ? .handled : .ignored
         }
         .sheet(isPresented: $showText) {
             textSheet
+        }
+        .confirmationDialog("Remote actions", isPresented: $showActions, titleVisibility: .hidden) {
+            Button {
+                showText = true
+            } label: {
+                Label("Send text", systemImage: "character.cursor.ibeam")
+            }
+            Button {
+                model.pushClipboard()
+            } label: {
+                Label("Send clipboard", systemImage: "doc.on.clipboard")
+            }
+            Button {
+                model.pullClipboard()
+            } label: {
+                Label("Get clipboard", systemImage: "arrow.down.doc")
+            }
+            Button {
+                showFileImporter = true
+            } label: {
+                Label("Send file", systemImage: "paperclip")
+            }
         }
         .fileImporter(
             isPresented: $showFileImporter,
@@ -107,21 +107,16 @@ struct RemoteView: View {
                 model.sendFile(url)
             }
         }
-        .overlay(alignment: .top) {
-            if !model.connected {
-                Text("Connection lost. Go back and reconnect.")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.red.opacity(0.85), in: Capsule())
-                    .padding(.top, 8)
-            } else if let notice = model.notice {
-                Text(notice)
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.top, 8)
+        .onChange(of: model.connected) { _, connected in
+            if !connected {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    headerExpanded = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        headerContentVisible = true
+                    }
+                }
             }
         }
         .onAppear {
@@ -131,6 +126,194 @@ struct RemoteView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             model.stop()
         }
+    }
+
+    private var chrome: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GlassEffectContainer(spacing: 12) {
+                if headerExpanded {
+                    headerBar
+                        .glassEffectID("remoteHeader", in: headerNamespace)
+                } else {
+                    menuCircle
+                        .glassEffectID("remoteHeader", in: headerNamespace)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !model.connected {
+                Button {
+                    onReconnect()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "wifi.exclamationmark")
+                        Text("Connection lost")
+                        Text("Reconnect")
+                            .fontWeight(.semibold)
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.tint(.red.opacity(0.35)), in: .capsule)
+            } else if let notice = model.notice {
+                Text(notice)
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .glassEffect(.regular, in: .capsule)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+    }
+
+    /// Collapsed state. The glass morphs into the header bar; the icon never
+    /// moves or scales.
+    private var menuCircle: some View {
+        Button {
+            toggleHeader()
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                menuGlyph(size: 56)
+
+                Circle()
+                    .fill(model.connected ? Color.green : Color.red)
+                    .frame(width: 6, height: 6)
+                    .overlay(
+                        Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 1)
+                    )
+                    .shadow(
+                        color: model.connected ? .green.opacity(0.6) : .red.opacity(0.6),
+                        radius: 3
+                    )
+                    .offset(x: -13, y: 13)
+            }
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.tint(.white.opacity(0.05)), in: Circle())
+        .overlay(Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+        .accessibilityLabel("Show remote controls")
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 0) {
+            Button {
+                toggleHeader()
+            } label: {
+                menuGlyph(size: 56)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Collapse controls")
+
+            Rectangle()
+                .fill(.white.opacity(0.12))
+                .frame(width: 1, height: 24)
+
+            HStack(spacing: 4) {
+                headerIcon("chevron.left", "Back") {
+                    dismiss()
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.peer.name)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.94))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(model.connected ? Color.green : Color.red)
+                            .frame(width: 4.5, height: 4.5)
+                        Text(model.connected ? "Live" : "Offline")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+                .frame(maxWidth: 116, alignment: .leading)
+
+                Spacer(minLength: 2)
+
+                Rectangle()
+                    .fill(.white.opacity(0.12))
+                    .frame(width: 1, height: 20)
+
+                headerIcon("arrow.clockwise", "Reconnect") {
+                    onReconnect()
+                }
+                headerIcon(
+                    keyboardVisible ? "keyboard.chevron.compact.down" : "keyboard",
+                    "Keyboard"
+                ) {
+                    keyboardVisible.toggle()
+                }
+                headerIcon("ellipsis", "More") {
+                    showActions = true
+                }
+            }
+            .padding(.horizontal, 8)
+            .opacity(headerContentVisible ? 1 : 0)
+            .offset(x: headerContentVisible ? 0 : -8)
+        }
+        .frame(height: 56)
+        .glassEffect(.regular.tint(.white.opacity(0.05)), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+    }
+
+    private func menuGlyph(size: CGFloat) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.92))
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
+    }
+
+    private func toggleHeader() {
+        let now = Date()
+        guard now.timeIntervalSince(lastToggle) > 0.35 else { return }
+        lastToggle = now
+
+        if headerExpanded {
+            withAnimation(.easeOut(duration: 0.12)) {
+                headerContentVisible = false
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    headerExpanded = false
+                }
+            }
+        } else {
+            // Let the touch end before the button under the finger changes.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    headerExpanded = true
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        headerContentVisible = true
+                    }
+                }
+            }
+        }
+    }
+
+    private func headerIcon(
+        _ icon: String,
+        _ label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
+        }
+        .buttonStyle(HeaderIconStyle())
+        .accessibilityLabel(label)
     }
 
     private var textSheet: some View {
@@ -163,5 +346,14 @@ struct RemoteView: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+private struct HeaderIconStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.white.opacity(configuration.isPressed ? 0.5 : 0.92))
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
