@@ -400,6 +400,7 @@ Nothing else starts until this plan is confirmed.
 - `meshlinkd doctor` reports Accessibility and displays.
 - Verified: a probe sweep moved the real cursor from 557,483 to 1114,625.
 - iOS remote screen: trackpad gestures (move, tap, two-finger scroll, long-press drag), custom keyboard with sticky modifiers, hardware key mapping, Unicode text sheet, and the UDP sender.
+- Desktop app: target lifecycle, pairing QR, SAS confirmation, paired controller list, Accessibility status, activity log. Pairing uses a separate port so the target stays up.
 - Pending: text verification on hardware and the iOS device test.
 
 ### M1b — in progress

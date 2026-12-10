@@ -4,6 +4,7 @@ import Foundation
 struct QRPayload {
     let host: String
     let port: UInt16
+    let targetPort: UInt16
     let code: PairingCode
 
     static func parse(_ raw: String) -> QRPayload? {
@@ -23,7 +24,8 @@ struct QRPayload {
         else {
             return nil
         }
-        return QRPayload(host: host, port: port, code: code)
+        let targetPort = map["tp"].flatMap(UInt16.init) ?? port
+        return QRPayload(host: host, port: port, targetPort: targetPort, code: code)
     }
 
     var webSocketURL: URL? {

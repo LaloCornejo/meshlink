@@ -36,7 +36,16 @@ The fingerprint is:
 SHA-256("meshlink/fingerprint/v1" || ed25519_public)[0..8]
 ```
 
-## 4. Visual code payload
+## 4. Pairing link
+
+```
+meshlink://pair?v=1&h=HOST&p=PAIRING_PORT&tp=TARGET_PORT&d=BASE64URL
+```
+
+`p` is the short-lived pairing listener. `tp` is the long-lived target port the
+controller stores for reconnects.
+
+## 5. Visual code payload
 
 20 bytes:
 
@@ -50,7 +59,7 @@ SHA-256("meshlink/fingerprint/v1" || ed25519_public)[0..8]
 
 The same 20 bytes go into the QR fallback. One payload, two carriers.
 
-## 5. Cloud rendering
+## 6. Cloud rendering
 
 - 30,000 points in a curl-noise flow field.
 - Idle: slow drift inside a sphere of radius 1.
@@ -74,7 +83,7 @@ The code ring is a 15 by 15 dot grid:
 The renderer draws the ring above the cloud with a small depth offset. It must
 stay legible at 40 cm to 80 cm.
 
-## 6. Scan pipeline (iOS)
+## 7. Scan pipeline (iOS)
 
 1. `AVCaptureSession` at 1920 by 1080, 60 fps, `AVCaptureVideoDataOutput`.
 2. `VNDetectRectanglesRequest` finds the screen rectangle.
@@ -88,7 +97,7 @@ stay legible at 40 cm to 80 cm.
 Budget: decode within 1.5 seconds at 40 cm to 80 cm under 300 lux. If the
 decoder sees no valid frame for 8 seconds, show the QR fallback.
 
-## 7. Fallbacks
+## 8. Fallbacks
 
 | Fallback | When | UX |
 |---|---|---|
@@ -100,7 +109,7 @@ The SAS is derived from the shared secret and the handshake transcript. It
 proves both sides reached the same key. It is not a replacement for the visual
 fingerprint check, but it is a valid fallback when the camera is unusable.
 
-## 8. State machine
+## 9. State machine
 
 ```
 idle
@@ -122,7 +131,7 @@ Timeouts:
 | sas_pending | 60 seconds |
 | failed | returns to idle after 3 seconds |
 
-## 9. What can go wrong
+## 10. What can go wrong
 
 | Failure | Detection | Recovery |
 |---|---|---|
@@ -133,7 +142,7 @@ Timeouts:
 | Replay of an old code | Nonce already used | Reject, regenerate |
 | Camera permission denied | `AVCaptureDevice.authorizationStatus` | SAS path |
 
-## 10. Why not a plain animation plus a PIN
+## 11. Why not a plain animation plus a PIN
 
 A PIN is short and typed. It invites brute force and shoulder surfing. A
 fingerprint carried by the visual code binds the ceremony to the device the

@@ -4,44 +4,66 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>meshlink</title>
-    <style>
-      :root {
-        color-scheme: dark;
-        --bg: #08090c;
-        --ink: #eef1f7;
-        --muted: #8b93a7;
-        --accent: #7ad7ff;
-      }
-      * { box-sizing: border-box; }
-      html, body { height: 100%; margin: 0; }
-      body {
-        background: radial-gradient(circle at 50% 40%, #11151f 0%, var(--bg) 70%);
-        color: var(--ink);
-        font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        overflow: hidden;
-      }
-      canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
-      main {
-        position: relative;
-        height: 100%;
-        display: grid;
-        place-content: center;
-        text-align: center;
-        gap: 8px;
-        pointer-events: none;
-      }
-      h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
-      p { margin: 0; color: var(--muted); }
-      .dot { color: var(--accent); }
-    </style>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="cloud"></canvas>
-    <main>
-      <h1>meshlink</h1>
-      <p>transport shell <span class="dot">·</span> <span id="version">0.1.0</span></p>
-      <p id="status">waiting for the first peer</p>
-    </main>
+
+    <div class="shell">
+      <header>
+        <div class="brand"><span class="mark"></span> meshlink</div>
+        <div class="header-actions">
+          <span id="conn" class="pill">starting</span>
+          <button id="pair" class="primary">Pair a device</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="cards">
+          <article class="card">
+            <h2>This target</h2>
+            <div class="row"><span>Device</span><strong id="device-name">-</strong></div>
+            <div class="row"><span>ID</span><code id="device-id">-</code></div>
+            <div class="row"><span>Displays</span><strong id="displays">-</strong></div>
+            <div class="row"><span>Accessibility</span><strong id="access">-</strong></div>
+            <button id="settings" class="ghost">Open Accessibility settings</button>
+          </article>
+
+          <article class="card">
+            <h2>Paired controllers</h2>
+            <ul id="peers" class="peers"></ul>
+            <p id="empty" class="muted">No controllers yet. Pair an iPhone or iPad.</p>
+          </article>
+        </section>
+
+        <section class="card log-card">
+          <h2>Activity</h2>
+          <pre id="log"></pre>
+        </section>
+      </main>
+    </div>
+
+    <div id="modal" class="modal hidden">
+      <div class="modal-card">
+        <button id="close" class="icon" aria-label="Close">×</button>
+        <h2>Pair a controller</h2>
+        <p class="muted">Open meshlink on the phone and scan this code.</p>
+        <div class="qr-wrap">
+          <canvas id="qr" width="248" height="248"></canvas>
+        </div>
+        <code id="link" class="link"></code>
+
+        <div id="sas-wrap" class="sas hidden">
+          <p class="muted">Compare this code with the phone.</p>
+          <div id="sas" class="sas-digits">------</div>
+          <button id="confirm" class="primary wide">Codes match</button>
+        </div>
+
+        <p id="pair-error" class="error"></p>
+        <button id="cancel" class="ghost wide">Cancel</button>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

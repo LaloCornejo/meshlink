@@ -47,6 +47,9 @@ enum Command {
         /// Control port.
         #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
         port: u16,
+        /// Port the target listens on for sessions.
+        #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
+        target_port: u16,
         /// Address to put in the QR code. Detected from the default route.
         #[arg(long)]
         host: Option<String>,
@@ -109,8 +112,9 @@ async fn main() -> Result<()> {
         Command::Pair {
             name,
             port,
+            target_port,
             host,
             yes,
-        } => pairing::run(name, port, host, yes).await,
+        } => pairing::run(name, port, target_port, host, yes).await,
     }
 }

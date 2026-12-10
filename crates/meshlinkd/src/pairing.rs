@@ -23,7 +23,13 @@ use tokio_tungstenite::WebSocketStream;
 use crate::store::{now_secs, PeerStore, StoredPeer};
 
 /// Run the pairing loop until the process is stopped.
-pub async fn run(name: String, port: u16, host: Option<String>, yes: bool) -> Result<()> {
+pub async fn run(
+    name: String,
+    port: u16,
+    target_port: u16,
+    host: Option<String>,
+    yes: bool,
+) -> Result<()> {
     let identity = crate::store::load_or_create_identity()?;
     let mut peers = PeerStore::load()?;
     let public = identity.public();
@@ -44,7 +50,7 @@ pub async fn run(name: String, port: u16, host: Option<String>, yes: bool) -> Re
     println!("  known peers: {}", peers.peers.len());
 
     let mut nonce = new_nonce();
-    print_code(&public, &host, port, nonce)?;
+    print_code(&public, &host, port, target_port, nonce)?;
 
     loop {
         let (tcp, addr) = listener.accept().await.context("accept")?;
@@ -55,7 +61,7 @@ pub async fn run(name: String, port: u16, host: Option<String>, yes: bool) -> Re
                 peers.upsert(peer);
                 peers.save()?;
                 nonce = new_nonce();
-                print_code(&public, &host, port, nonce)?;
+                print_code(&public, &host, port, target_port, nonce)?;
             }
             Ok(None) => {}
             Err(error) => println!("pairing failed: {error:#}"),
@@ -63,10 +69,16 @@ pub async fn run(name: String, port: u16, host: Option<String>, yes: bool) -> Re
     }
 }
 
-fn print_code(public: &PublicIdentity, host: &str, port: u16, nonce: [u8; 6]) -> Result<()> {
+fn print_code(
+    public: &PublicIdentity,
+    host: &str,
+    port: u16,
+    target_port: u16,
+    nonce: [u8; 6],
+) -> Result<()> {
     let code = PairingCode::new(public.fingerprint(), nonce, 0b11);
     let encoded = URL_SAFE_NO_PAD.encode(code.encode());
-    let link = format!("meshlink://pair?v=1&h={host}&p={port}&d={encoded}");
+    let link = format!("meshlink://pair?v=1&h={host}&p={port}&tp={target_port}&d={encoded}");
     println!("\n  fingerprint: {}", hex::encode(public.fingerprint()));
     println!("  link:        {link}\n");
     let qr = QrCode::new(link.as_bytes()).context("build qr")?;

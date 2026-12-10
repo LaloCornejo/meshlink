@@ -103,6 +103,22 @@ cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
 cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
 ```
 
+## Desktop app
+
+The Tauri app starts the target, shows the pairing QR, lists paired controllers,
+and reports Accessibility state.
+
+```sh
+cargo build -p meshlinkd
+cd apps/desktop
+npm install
+npm run build
+cd src-tauri && cargo run
+```
+
+The app looks for `target/debug/meshlinkd` in the repo, or at `MESHLINKD_BIN`.
+The pairing listener uses port 47802 so the target keeps running on 47800.
+
 ## macOS input (M2)
 
 Grant Accessibility to the process that runs `meshlinkd`. During development the

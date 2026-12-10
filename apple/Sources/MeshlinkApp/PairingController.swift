@@ -119,7 +119,7 @@ final class PairingController: ObservableObject {
                 signing: target.signing,
                 agreement: target.agreement,
                 host: payload.host,
-                port: payload.port,
+                port: payload.targetPort,
                 pairedAt: Date()
             )
             phase = .confirming(sas: session.sas)

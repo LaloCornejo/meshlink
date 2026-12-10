@@ -38,6 +38,9 @@ pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
         .ok_or_else(|| anyhow!("link has no p"))?
         .parse()
         .context("port")?;
+    let target_port: u16 = params
+        .get("tp")
+        .map_or(Ok(port), |value| value.parse().context("target port"))?;
     let payload = URL_SAFE_NO_PAD
         .decode(params.get("d").ok_or_else(|| anyhow!("link has no d"))?)
         .context("payload base64")?;
@@ -135,7 +138,7 @@ pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
                 name: hello_ok.name,
                 signing: STANDARD.encode(target.signing),
                 agreement: STANDARD.encode(target.agreement),
-                url: format!("ws://{host}:{port}"),
+                url: format!("ws://{host}:{target_port}"),
             })?;
             println!(
                 "paired with {}; state in {}",
