@@ -15,6 +15,7 @@ struct RootView: View {
     @State private var identity: Identity?
     @State private var setupError: String?
     @State private var pairing = false
+    @State private var incomingLink: String?
 
     var body: some View {
         NavigationStack {
@@ -40,11 +41,16 @@ struct RootView: View {
             }
             .sheet(isPresented: $pairing) {
                 if let identity {
-                    PairingView(identity: identity) { _ in
+                    PairingView(identity: identity, initialLink: incomingLink) { _ in
                         peers = PeerStore.load()
                         pairing = false
                     }
+                    .onDisappear { incomingLink = nil }
                 }
+            }
+            .onOpenURL { url in
+                incomingLink = url.absoluteString
+                pairing = true
             }
         }
         .task {

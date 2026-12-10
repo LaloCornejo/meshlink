@@ -75,6 +75,9 @@ final class PairingController: ObservableObject {
             guard target.fingerprint == payload.code.fingerprint else {
                 throw PairingError.fingerprint
             }
+            guard begin.deviceID == target.fingerprint.hexString else {
+                throw PairingError.badIdentity
+            }
             guard Data(base64Encoded: begin.nonce) == payload.code.nonce else {
                 throw PairingError.nonce
             }

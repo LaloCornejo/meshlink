@@ -48,6 +48,10 @@ targets:
         NSCameraUsageDescription: meshlink uses the camera to scan the pairing code.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.lalocornejo.meshlink
+            CFBundleURLSchemes:
+              - meshlink
 
 schemes:
   Meshlink:

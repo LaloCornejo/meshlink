@@ -95,9 +95,8 @@ async fn handle(
         .context("websocket handshake")?;
     let (mut sink, mut source) = ws.split();
 
-    let hello = match read(&mut source, Duration::from_secs(20)).await? {
-        ControlMessage::Hello(hello) => hello,
-        _ => bail!("expected hello"),
+    let ControlMessage::Hello(hello) = read(&mut source, Duration::from_secs(20)).await? else {
+        bail!("expected hello");
     };
     if hello.proto != PROTOCOL_VERSION {
         send_error(&mut sink, "version", "unsupported protocol").await;
@@ -108,6 +107,11 @@ async fn handle(
         .as_deref()
         .ok_or_else(|| anyhow!("hello without identity"))?;
     let controller = decode_public(identity_b64)?;
+    let controller_id = hex::encode(controller.fingerprint());
+    if hello.device_id != controller_id {
+        send_error(&mut sink, "auth", "device id does not match identity").await;
+        bail!("controller device id does not match its identity key");
+    }
 
     let target = identity.public();
     let target_public = STANDARD.encode(target.to_bytes());
@@ -136,18 +140,15 @@ async fn handle(
     )
     .await?;
 
-    let proof = match read(&mut source, Duration::from_secs(30)).await? {
-        ControlMessage::PairProof(proof) => proof,
-        _ => {
-            send_error(&mut sink, "pairing", "expected pair proof").await;
-            bail!("expected pair proof");
-        }
+    let ControlMessage::PairProof(proof) = read(&mut source, Duration::from_secs(30)).await? else {
+        send_error(&mut sink, "pairing", "expected pair proof").await;
+        bail!("expected pair proof");
     };
 
     let controller_ephemeral = decode_key(&proof.ephemeral)?;
     let signature = decode_signature(&proof.signature)?;
     let transcript = pair_transcript(
-        &hello.device_id,
+        &controller_id,
         device_id,
         &nonce,
         &controller.signing,
@@ -174,12 +175,10 @@ async fn handle(
         .await?;
     }
 
-    let commit = match read(&mut source, Duration::from_secs(120)).await? {
-        ControlMessage::PairCommit(commit) => commit,
-        _ => {
-            send_error(&mut sink, "pairing", "expected commit").await;
-            bail!("expected pair commit");
-        }
+    let ControlMessage::PairCommit(commit) = read(&mut source, Duration::from_secs(120)).await?
+    else {
+        send_error(&mut sink, "pairing", "expected commit").await;
+        bail!("expected pair commit");
     };
     if commit.sas != session.sas {
         send_error(&mut sink, "pairing", "sas mismatch").await;
@@ -196,7 +195,7 @@ async fn handle(
     let _ = sink.send(Message::Close(None)).await;
 
     Ok(Some(StoredPeer {
-        device_id: hello.device_id,
+        device_id: controller_id,
         name: hello.name,
         signing: STANDARD.encode(controller.signing),
         agreement: STANDARD.encode(controller.agreement),

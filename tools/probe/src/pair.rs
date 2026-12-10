@@ -19,6 +19,7 @@ use url::Url;
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Parse a `meshlink://pair` link and pair with that target.
+#[allow(clippy::too_many_lines)]
 pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
     let parsed = Url::parse(link).context("parse pairing link")?;
     if parsed.scheme() != "meshlink" {
@@ -110,8 +111,8 @@ pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
     if !yes {
         println!("Compare the SAS on the target, then press Enter...");
         tokio::task::spawn_blocking(|| {
-            let mut line = String::new();
-            let _ = std::io::stdin().read_line(&mut line);
+            let mut input = String::new();
+            let _ = std::io::stdin().read_line(&mut input);
         })
         .await?;
     }
@@ -140,6 +141,9 @@ fn verify_scan(code: &PairingCode, begin: &PairBegin) -> Result<()> {
         .map_err(|error| anyhow!(error))?;
     if target.fingerprint() != code.fingerprint {
         bail!("scanned fingerprint does not match the target identity");
+    }
+    if begin.device_id != hex::encode(target.fingerprint()) {
+        bail!("target device id does not match its identity key");
     }
     let nonce = STANDARD.decode(&begin.nonce).context("nonce base64")?;
     if nonce != code.nonce {

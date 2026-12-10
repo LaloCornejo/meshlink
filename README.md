@@ -103,7 +103,7 @@ cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
 cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
 ```
 
-Generate the Xcode project after `brew install xcodegen`:
+Generate the Xcode project after installing XcodeGen (brew or the GitHub release):
 
 ```sh
 cd apple && xcodegen generate

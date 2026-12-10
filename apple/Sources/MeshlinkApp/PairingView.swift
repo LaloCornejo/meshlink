@@ -5,11 +5,18 @@ struct PairingView: View {
     @StateObject private var controller: PairingController
     @State private var pasted = ""
     @State private var showPaste = false
+    @State private var startedFromLink = false
 
+    private let initialLink: String?
     private let onPaired: (PeerRecord) -> Void
 
-    init(identity: Identity, onPaired: @escaping (PeerRecord) -> Void) {
+    init(
+        identity: Identity,
+        initialLink: String? = nil,
+        onPaired: @escaping (PeerRecord) -> Void
+    ) {
         _controller = StateObject(wrappedValue: PairingController(identity: identity))
+        self.initialLink = initialLink
         self.onPaired = onPaired
     }
 
@@ -30,6 +37,11 @@ struct PairingView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showPaste) {
             pasteSheet
+        }
+        .onAppear {
+            guard !startedFromLink, let initialLink else { return }
+            startedFromLink = true
+            controller.begin(initialLink)
         }
     }
 
