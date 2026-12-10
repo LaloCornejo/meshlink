@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use image::codecs::jpeg::JpegEncoder;
 use std::io::Cursor;
 use std::process::{Child, ChildStdout, Command, Stdio};
+#[cfg(target_os = "macos")]
 use std::sync::OnceLock;
 
 /// A display the target can share.

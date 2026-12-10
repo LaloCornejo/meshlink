@@ -11,6 +11,12 @@ pub mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{accessibility_trusted, displays, open_accessibility_settings, Injector};
 
+/// Windows backend.
+#[cfg(target_os = "windows")]
+pub mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::{accessibility_trusted, displays, open_accessibility_settings, Injector};
+
 /// Injection backends this build can use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {

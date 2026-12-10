@@ -133,6 +133,24 @@ Incoming files land in `~/Downloads/meshlink`. The target verifies SHA-256
 before it reports success. On iPhone, the remote screen has a menu with
 Send clipboard, Get clipboard, and Send file.
 
+## Windows target (M3)
+
+Build on the PC with the MSVC toolchain:
+
+```powershell
+cargo build --release -p meshlinkd
+.\target\release\meshlinkd.exe target --name "PC"
+```
+
+To pair, run this on the PC and scan the QR from the phone:
+
+```powershell
+.\target\release\meshlinkd.exe pair --name "PC" --port 47802 --target-port 47800
+```
+
+Input uses `SendInput` with per-monitor DPI awareness. The app cannot inject
+into elevated windows because of UIPI. The UAC desktop is out of scope.
+
 ## Desktop app
 
 The Tauri app starts the target, shows the pairing QR, lists paired controllers,
