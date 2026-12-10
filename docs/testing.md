@@ -1,51 +1,51 @@
 # Hardware test checklist
 
+Updated after the first successful iPhone test on 2026-12-10.
+
 Run this before adding more features. It covers the paths that have never
 executed on real devices.
 
 ## 1. Prerequisites
 
-- Xcode has the iOS 26.2 platform installed
-  (`Xcode > Settings > Components`, or `xcodebuild -downloadPlatform iOS`).
-- The iPhone runs iOS 26 or newer and is paired with the Mac.
+- xtool is installed (`/usr/local/bin/xtool`).
+- `xtool setup` has completed the Apple ID sign-in and SDK download.
+- The iPhone runs iOS 26 or newer and is trusted by the Mac.
 - The Mac and the iPhone are on the same Wi-Fi network.
 - The Mac app's firewall allows TCP 47800 and UDP 47801.
 
 ## 2. Build the phone app
 
 ```sh
-cd apple
-xcodegen generate
-open Meshlink.xcodeproj
+cd apple/xtool
+xtool devices
+xtool dev run -u 00008120-00164C2002A2201E
 ```
 
-1. Select the Meshlink target.
-2. Signing & Capabilities: team `SPA9QXLP7L`.
-3. Select the iPhone and press Run.
-4. Accept the Local Network and Camera prompts.
+The first run may ask to revoke old Apple Development certificates. Approve it.
+The free-team signature expires after seven days; re-run the command.
 
-A free team expires after seven days.
+Accept the Local Network and Camera prompts on the phone.
 
 ## 3. Start the Mac target
 
-Either use the desktop app:
+Use the built daemon at `~/bin/meshlinkd`:
 
 ```sh
-cargo build -p meshlinkd
-cd apps/desktop
-npm run tauri dev
+~/bin/meshlinkd target --name "Mac" --port 47800
 ```
 
-Or use the terminal:
+Pair in another terminal, using the Tailscale address or the LAN address:
 
 ```sh
-cargo run -p meshlinkd -- target --name "Mac" --port 47800
+~/bin/meshlinkd pair --yes --name "Mac" --port 47802 --target-port 47800 --host 100.105.192.59
 ```
 
-Pair from the app (Pair a device) or:
+Sign the daemon and add it to the firewall once:
 
 ```sh
-cargo run -p meshlinkd -- pair --name "Mac" --port 47802 --target-port 47800
+codesign --force --sign - ~/bin/meshlinkd
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add ~/bin/meshlinkd
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp ~/bin/meshlinkd
 ```
 
 ## 4. Pair
@@ -93,7 +93,9 @@ scope.
 - iPhone and iPad cannot be targets.
 - Screen view has no in-app viewer yet.
 - Edge switching is not built.
-- Windows H.264 capture is not wired; MJPEG works through the probe.
+- Windows input is compile-checked, not run.
+- Clipboard is hard to verify on Apple devices because Universal Clipboard
+  already syncs it. The probe validates the app-level path.
 - Free-team builds expire weekly.
 
 ## 9. What to capture on failure

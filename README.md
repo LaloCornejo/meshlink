@@ -212,6 +212,34 @@ Expected: `authenticated`, five pongs around 1–3 ms, and a lease grant.
 In the iOS app, open a paired device and tap Connect. The screen shows
 "Sealed session" with the round-trip time.
 
+## iOS app with xtool
+
+This Intel Mac cannot run Xcode 27, and the iPhone runs iOS 27.3. Use xtool:
+
+```sh
+cd apple/xtool
+xtool setup          # once: Apple ID, 2FA, Darwin SDK
+xtool devices
+xtool dev run -u <iphone-udid>
+```
+
+The xtool project uses `MeshlinkKit` from `apple/` and the app sources in
+`apple/xtool/Sources/Meshlink`.
+
+Pairing works over LAN or Tailscale. The app carries a development ATS
+exception for `ws://` (`NSAllowsArbitraryLoads`); replace it with a scoped
+exception before release.
+
+The macOS firewall must allow the daemon. Sign it ad-hoc so the rule sticks:
+
+```sh
+codesign --force --sign - ~/bin/meshlinkd
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --add ~/bin/meshlinkd
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp ~/bin/meshlinkd
+```
+
+Free-team signatures expire after seven days. Re-run `xtool dev run`.
+
 Generate the Xcode project after installing XcodeGen (brew or the GitHub release):
 
 ```sh

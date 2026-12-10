@@ -408,7 +408,8 @@ Nothing else starts until this plan is confirmed.
 - Screen view M6a: monitor capture, JPEG encoding, 16-byte media headers, sealed fragments over UDP, replay window, and a probe viewer. Verified at 2048x1280.
 - Screen view M6b: hardware H.264 through ffmpeg's `h264_videotoolbox`, raw Annex-B stream, sealed fragments, probe capture. Verified: 978 KB in 6 s, valid 2048x1280 H.264.
 - Windows target M3: `SendInput` mouse, buttons, wheel, Unicode text, HID to virtual-key mapping, extended keys, and per-monitor DPI v2. Cross-checked for `x86_64-pc-windows-msvc`; runtime test on the PC pending.
-- Pending: in-app viewer, adaptive bitrate, text verification on hardware, and the iOS device test.
+- Device test passed on 2026-12-10: iPhone 15 (iOS 27.3), xtool build, pairing and sealed session over Tailscale, trackpad, keyboard, file transfer, 5 s keepalive, idle-sleep off. Firewall rule requires the ad-hoc-signed daemon.
+- Pending: in-app viewer, adaptive bitrate, Windows runtime test, edge switching, multi-monitor.
 
 ### M1b — in progress
 
