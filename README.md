@@ -13,14 +13,14 @@ Working prototype, 2026-12-10.
 - Pairing with a scanned QR and a six-digit SAS.
 - Trackpad, clicks, scroll, on-screen keyboard, hardware keyboard, and file transfer.
 - Sealed control frames and UDP input, with a 5 s keepalive and idle-sleep guard.
-- The iOS app builds with xtool; the PC target runs `meshlinkd`.
-- A native SwiftUI Mac app now owns the Mac side: discovery, device identity,
-  and a freeform edge arrangement canvas. The Swift target engine replaces the
-  Rust daemon on macOS next; Rust stays for Windows.
+- The iOS app builds with xtool.
+- The SwiftUI Mac app is the Mac target: WebSocket control, sealed UDP input,
+  CGEvent injection, clipboard, file transfer, QR pairing, and the freeform
+  edge arrangement canvas.
+- The PC target runs the Rust `meshlinkd`; Rust ships on Windows.
 
-Remaining: Swift Mac target engine, edge forwarding, in-app screen viewer,
-multi-monitor, Windows H.264, packaging, and the ATS development exception.
-See `PLAN.md`.
+Remaining: edge forwarding, in-app screen viewer, multi-monitor, Windows H.264,
+packaging, and the ATS development exception. See `PLAN.md`.
 
 ## Layout
 
@@ -67,6 +67,17 @@ xcodebuild -project MeshlinkMac.xcodeproj -scheme MeshlinkMac -configuration Deb
 
 The Mac app is ad-hoc signed because the free-team certificate expires weekly.
 XcodeGen regenerates `Support/Info.plist` and the project; both are ignored.
+
+Install the app once, then grant Accessibility to the installed copy:
+
+```sh
+ditto <build>/meshlink.app /Applications/meshlink.app
+open /Applications/meshlink.app
+```
+
+Click the Accessibility row in the app. The first run imports the old Rust
+identity and peer store, so an already-paired phone keeps working. A rebuild
+changes the ad-hoc signature; grant Accessibility again.
 
 Desktop icon, when the artwork changes:
 

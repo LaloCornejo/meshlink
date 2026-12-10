@@ -412,7 +412,9 @@ Nothing else starts until this plan is confirmed.
 - Windows runtime verified on 2026-12-10: pairing over LAN, cursor, keyboard, and mouse from the iPhone. ffmpeg is absent on the PC, so capture stays MJPEG there.
 - M4 contract written in `docs/edge-switching.md`: daemon pairing, macOS tap, Windows hooks, layout, leases, staged M4a/M4b/M4c.
 - Mac client M7a: native SwiftUI app in `apple/mac/` — Observatory visual world, freeform screen docking canvas, layout persistence, Bonjour discovery, local Ed25519 identity, permission status. The Mac app supersedes the Tauri shell on macOS.
-- Pending: Swift Mac target engine (M7b), edge forwarding, in-app viewer, multi-monitor, packaging.
+- Swift Mac target M7b: Network.framework WebSocket server, hello/challenge auth, sealed control frames, UDP pointer input, CGEvent injection, clipboard text, file transfer, and QR pairing. The app reuses the Rust identity seed and peer store on first run, so the paired phone keeps working.
+- Verified on 2026-12-10: the iPhone connects to the Swift target over Tailscale and controls the Mac with cursor, mouse, and keyboard. The Rust daemon is stopped on macOS and remains the Windows target.
+- Pending: QR pairing test on a fresh device, edge forwarding, in-app viewer, multi-monitor, packaging.
 
 ### M1b — in progress
 

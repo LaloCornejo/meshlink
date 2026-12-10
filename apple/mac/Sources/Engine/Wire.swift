@@ -1,0 +1,281 @@
+import Foundation
+
+enum Wire {
+    static let encoder = JSONEncoder()
+    static let decoder = JSONDecoder()
+
+    static func encode<T: Encodable>(_ value: T) throws -> String {
+        let data = try encoder.encode(value)
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        try decoder.decode(type, from: data)
+    }
+
+    static func tag(in data: Data) -> String? {
+        guard let envelope = try? decoder.decode(WireEnvelope.self, from: data) else {
+            return nil
+        }
+        return envelope.t
+    }
+}
+
+struct WireEnvelope: Decodable {
+    let t: String
+}
+
+// MARK: - Session handshake
+
+struct InHello: Decodable {
+    let proto: UInt16
+    let deviceID: String
+    let name: String
+    let capabilities: UInt32
+    let identity: String?
+
+    enum CodingKeys: String, CodingKey {
+        case proto
+        case deviceID = "device_id"
+        case name
+        case capabilities
+        case identity
+    }
+}
+
+struct OutHelloOk: Encodable {
+    let t = "hello_ok"
+    let proto: UInt16
+    let deviceID: String
+    let name: String
+    let capabilities: UInt32
+    let identity: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case proto
+        case deviceID = "device_id"
+        case name
+        case capabilities
+        case identity
+    }
+}
+
+struct OutAuthChallenge: Encodable {
+    let t = "auth_challenge"
+    let nonce: String
+    let ephemeral: String
+}
+
+struct InAuthResponse: Decodable {
+    let deviceID: String
+    let signature: String
+    let ephemeral: String
+
+    enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id"
+        case signature
+        case ephemeral
+    }
+}
+
+struct OutAuthOk: Encodable {
+    let t = "auth_ok"
+    let deviceID: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case deviceID = "device_id"
+    }
+}
+
+// MARK: - First pairing
+
+struct OutPairBegin: Encodable {
+    let t = "pair_begin"
+    let deviceID: String
+    let identity: String
+    let ephemeral: String
+    let nonce: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case deviceID = "device_id"
+        case identity
+        case ephemeral
+        case nonce
+    }
+}
+
+struct InPairProof: Decodable {
+    let identity: String
+    let ephemeral: String
+    let signature: String
+}
+
+struct PairCommit: Codable {
+    let t: String
+    let sas: String
+
+    init(sas: String) {
+        self.t = "pair_commit"
+        self.sas = sas
+    }
+}
+
+struct InPairCommit: Decodable {
+    let sas: String
+}
+
+// MARK: - Session traffic
+
+struct InPing: Decodable {
+    let tsMS: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case tsMS = "ts_ms"
+    }
+}
+
+struct OutPong: Encodable {
+    let t = "pong"
+    let tsMS: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case tsMS = "ts_ms"
+    }
+}
+
+struct InLeaseRequest: Decodable {
+    let lease: UInt64
+}
+
+struct OutLeaseGrant: Encodable {
+    let t = "lease_grant"
+    let lease: UInt64
+    let owner: String
+    let ttlMS: UInt32
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case lease
+        case owner
+        case ttlMS = "ttl_ms"
+    }
+}
+
+struct InLeaseRelease: Decodable {
+    let lease: UInt64
+}
+
+struct InKey: Decodable {
+    let usage: UInt16
+    let modifiers: UInt8
+    let down: Bool
+}
+
+struct InButton: Decodable {
+    let button: UInt8
+    let down: Bool
+    let display: UInt32
+    let x: UInt16
+    let y: UInt16
+}
+
+struct InScroll: Decodable {
+    let display: UInt32
+    let dx: Int32
+    let dy: Int32
+}
+
+struct InText: Decodable {
+    let text: String
+}
+
+struct InClipboardRequest: Decodable {
+    let kind: String
+}
+
+struct InClipboardData: Decodable {
+    let kind: String
+    let data: String
+}
+
+struct OutClipboardData: Encodable {
+    let t = "clipboard_data"
+    let kind: String
+    let data: String
+}
+
+struct InFileOffer: Decodable {
+    let transferID: UInt64
+    let name: String
+    let size: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case transferID = "transfer_id"
+        case name
+        case size
+        case sha256
+    }
+}
+
+struct OutFileAccept: Encodable {
+    let t = "file_accept"
+    let transferID: UInt64
+    let offset: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case offset
+    }
+}
+
+struct InFileChunk: Decodable {
+    let transferID: UInt64
+    let offset: UInt64
+    let data: String
+
+    enum CodingKeys: String, CodingKey {
+        case transferID = "transfer_id"
+        case offset
+        case data
+    }
+}
+
+struct InFileDone: Decodable {
+    let transferID: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case transferID = "transfer_id"
+        case sha256
+    }
+}
+
+struct OutFileDone: Encodable {
+    let t = "file_done"
+    let transferID: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case sha256
+    }
+}
+
+// MARK: - Errors
+
+struct OutError: Encodable {
+    let t = "error"
+    let code: String
+    let message: String
+}
+
+extension Data {
+    var base64String: String { base64EncodedString() }
+}

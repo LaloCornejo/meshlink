@@ -30,6 +30,7 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: Assets.xcassets
     dependencies:
       - package: MeshlinkKit
         product: MeshlinkKit
@@ -37,11 +38,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lalocornejo.meshlink.mac
         PRODUCT_NAME: meshlink
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_HARDENED_RUNTIME: NO
     info:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: meshlink
+        CFBundleIconName: AppIcon
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: "15.0"
         NSLocalNetworkUsageDescription: meshlink finds your other devices on this network.

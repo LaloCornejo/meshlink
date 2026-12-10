@@ -44,6 +44,13 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
+        .sheet(isPresented: $model.showPairing, onDismiss: { model.dismissPairing() }) {
+            if let session = model.pairing {
+                PairingView(session: session) {
+                    model.showPairing = false
+                }
+            }
+        }
     }
 }
 
@@ -61,6 +68,25 @@ struct HeaderView: View {
                 .foregroundStyle(Theme.text)
 
             Spacer()
+
+            Button {
+                model.presentPairing()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("Pair device")
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
 
             HStack(spacing: 8) {
                 Circle()

@@ -13,11 +13,18 @@ struct SidebarView: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(Theme.ion)
+                        .fill(statusColor)
                         .frame(width: 5, height: 5)
-                    Text("Discovery on")
+                    Text(statusText)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
+                }
+                if case .failed(let message) = model.targetState {
+                    Text(message)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Theme.coral)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(model.fingerprint)
                     .font(.mono(9))
@@ -47,12 +54,26 @@ struct SidebarView: View {
             .padding(.top, 8)
             .padding(.horizontal, 10)
 
+            if !model.pairedPeers.isEmpty {
+                MicroLabel("Paired")
+                    .padding(.horizontal, 20)
+                    .padding(.top, 24)
+
+                VStack(spacing: 2) {
+                    ForEach(model.pairedPeers) { peer in
+                        peerRow(peer)
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.horizontal, 10)
+            }
+
             Spacer(minLength: 20)
 
             VStack(alignment: .leading, spacing: 10) {
                 MicroLabel("Permissions")
                 permission("Accessibility", granted: model.accessibility) {
-                    model.openAccessibility()
+                    model.requestAccessibility()
                 }
                 permission("Screen recording", granted: model.screenRecording) {
                     model.openScreenRecording()
@@ -63,6 +84,48 @@ struct SidebarView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.panel)
+    }
+
+    private var statusText: String {
+        switch model.targetState {
+        case .live: "Target live"
+        case .starting: "Starting target"
+        case .failed: "Target offline"
+        case .stopped: "Target stopped"
+        }
+    }
+
+    private var statusColor: Color {
+        switch model.targetState {
+        case .live: Theme.ion
+        case .starting: Theme.amber
+        case .failed: Theme.coral
+        case .stopped: Theme.faint
+        }
+    }
+
+    private func peerRow(_ peer: StoredPeer) -> some View {
+        let online = model.onlinePeers.contains(peer.deviceID)
+        let platform = DevicePlatform.inferred(from: peer.name)
+        return HStack(spacing: 10) {
+            Image(systemName: platform.symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(online ? Theme.ion : Theme.muted)
+                .frame(width: 17)
+
+            Text(peer.name)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Text(online ? "online" : "paired")
+                .font(.system(size: 9.5))
+                .foregroundStyle(Theme.faint)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 
     private func row(_ plate: Plate) -> some View {

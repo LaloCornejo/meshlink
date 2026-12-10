@@ -16,15 +16,23 @@ final class AppModel: ObservableObject {
     @Published var screenRecording = false
     @Published var dockGuide: CGRect?
     @Published var draggedID: String?
+    @Published var targetState: TargetState = .stopped
+    @Published var pairedPeers: [StoredPeer] = []
+    @Published var onlinePeers: Set<String> = []
+    @Published var pairing: PairingSession?
+    @Published var showPairing = false
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
     private var identity: Identity?
+    private var target: TargetServer?
 
     init() {
         loadIdentity()
         loadLayout()
         refreshPermissions()
+        pairedPeers = visiblePeers()
+        startTarget()
         startDiscovery()
     }
 
@@ -108,6 +116,14 @@ final class AppModel: ObservableObject {
         screenRecording = CGPreflightScreenCaptureAccess()
     }
 
+    func requestAccessibility() {
+        let options = [
+            kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
+        ] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        refreshPermissions()
+    }
+
     func openAccessibility() {
         open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     }
@@ -124,10 +140,21 @@ final class AppModel: ObservableObject {
     // MARK: Identity
 
     private func loadIdentity() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let directory = support.appendingPathComponent("meshlink-mac", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("identity.seed")
+        AppPaths.ensureData()
+        let url = AppPaths.data.appendingPathComponent("identity.seed")
+
+        // The Rust daemon paired the current phone. Keep that identity once,
+        // so the Swift target does not force a re-pair.
+        if !FileManager.default.fileExists(atPath: url.path) {
+            let legacy = AppPaths.legacyData.appendingPathComponent("identity.seed")
+            if let saved = try? Data(contentsOf: legacy), saved.count == 32 {
+                try? saved.write(to: url)
+                try? FileManager.default.setAttributes(
+                    [.posixPermissions: 0o600],
+                    ofItemAtPath: url.path
+                )
+            }
+        }
 
         let seed: Data
         if let saved = try? Data(contentsOf: url), saved.count == 32 {
@@ -148,6 +175,46 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Discovery
+
+    // MARK: Target
+
+    private func startTarget() {
+        guard let identity else { return }
+        let server = TargetServer(identity: identity)
+        server.onState = { [weak self] state in
+            self?.targetState = state
+        }
+        server.onSessions = { [weak self] ids in
+            self?.onlinePeers = ids
+        }
+        server.start()
+        target = server
+    }
+
+    func presentPairing() {
+        guard let identity else { return }
+        pairedPeers = visiblePeers()
+        let session = PairingSession(identity: identity)
+        session.onPaired = { [weak self] in
+            DispatchQueue.main.async {
+                self?.pairedPeers = self?.visiblePeers() ?? []
+            }
+        }
+        session.start()
+        pairing = session
+        showPairing = true
+    }
+
+    func dismissPairing() {
+        pairing?.stop()
+        pairing = nil
+        showPairing = false
+        pairedPeers = visiblePeers()
+    }
+
+    private func visiblePeers() -> [StoredPeer] {
+        PeerStore.load().filter { !$0.name.lowercased().contains("probe") }
+    }
 
     private func startDiscovery() {
         browser.onChange = { [weak self] peers in
