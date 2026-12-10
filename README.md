@@ -121,6 +121,10 @@ cargo run -p meshlink-probe -- input --sweep --text "meshlink"
 
 Input data is a sealed 36-byte UDP datagram: 20-byte header, 16-byte tag.
 
+On the phone: pair a target, tap Connect, then Open remote. The top area is the
+trackpad. The bottom area is the keyboard with sticky modifiers. A hardware
+keyboard works too. The toolbar has a text sheet for languages and emoji.
+
 ## Reconnect and sealed control (M1b)
 
 Start the target after pairing:

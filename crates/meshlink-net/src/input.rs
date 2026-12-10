@@ -161,6 +161,16 @@ mod tests {
     }
 
     #[test]
+    fn swift_vector() {
+        let sealer = InputSealer::new(&[3_u8; 32]);
+        let blob = sealer.seal(&sample(1)).expect("seal");
+        assert_eq!(
+            hex::encode(&blob),
+            "4c4d0100010000002a0000000000e803d0070000cee5158afb1344e16aa4aef923ff32ff"
+        );
+    }
+
+    #[test]
     fn accepts_reordered() {
         let sealer = InputSealer::new(&[3_u8; 32]);
         let mut opener = InputOpener::new(&[3_u8; 32]);

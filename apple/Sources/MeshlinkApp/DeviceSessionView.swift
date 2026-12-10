@@ -25,16 +25,35 @@ struct DeviceSessionView: View {
 
             status
 
-            Button {
-                session.connect(identity: identity, peer: peer)
-            } label: {
-                Text(buttonTitle)
-                    .frame(maxWidth: .infinity)
+            if let remote = session.remote {
+                NavigationLink {
+                    RemoteView(remote: remote)
+                } label: {
+                    Text("Open remote")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .padding(.horizontal, 32)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
-            .padding(.horizontal, 32)
-            .disabled(isBusy)
+
+            if session.remote == nil {
+                Button {
+                    session.connect(identity: identity, peer: peer)
+                } label: {
+                    Text(buttonTitle)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .padding(.horizontal, 32)
+                .disabled(isBusy)
+            } else {
+                Button("Disconnect") {
+                    session.disconnect()
+                }
+                .foregroundStyle(.secondary)
+            }
 
             Spacer()
         }
@@ -43,9 +62,6 @@ struct DeviceSessionView: View {
         .background(Color(red: 0.03, green: 0.04, blue: 0.06).ignoresSafeArea())
         .navigationTitle("Device")
         .navigationBarTitleDisplayMode(.inline)
-        .onDisappear {
-            session.disconnect()
-        }
     }
 
     private var isBusy: Bool {

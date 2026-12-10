@@ -187,3 +187,60 @@ enum PairingError: LocalizedError {
         }
     }
 }
+
+
+struct KeyEventOut: Encodable {
+    let t = "key"
+    let usage: UInt16
+    let modifiers: UInt8
+    let down: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case usage
+        case modifiers
+        case down
+    }
+}
+
+struct ButtonEventOut: Encodable {
+    let t = "button"
+    let button: UInt8
+    let down: Bool
+    let display: UInt32
+    let x: UInt16
+    let y: UInt16
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case button
+        case down
+        case display
+        case x
+        case y
+    }
+}
+
+struct ScrollEventOut: Encodable {
+    let t = "scroll"
+    let display: UInt32
+    let dx: Int32
+    let dy: Int32
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case display
+        case dx
+        case dy
+    }
+}
+
+struct TextEventOut: Encodable {
+    let t = "text"
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case text
+    }
+}

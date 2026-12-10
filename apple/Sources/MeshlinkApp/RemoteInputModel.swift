@@ -1,0 +1,211 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+enum HIDUsage {
+    static let delete: UInt16 = 0x2A
+    static let returnKey: UInt16 = 0x28
+    static let space: UInt16 = 0x2C
+    static let escape: UInt16 = 0x29
+    static let tab: UInt16 = 0x2B
+    static let left: UInt16 = 0x50
+    static let right: UInt16 = 0x4F
+    static let up: UInt16 = 0x52
+    static let down: UInt16 = 0x51
+    static let home: UInt16 = 0x4A
+    static let end: UInt16 = 0x4D
+    static let pageUp: UInt16 = 0x4B
+    static let pageDown: UInt16 = 0x4E
+    static let shift: UInt16 = 0xE1
+    static let control: UInt16 = 0xE0
+    static let option: UInt16 = 0xE2
+    static let command: UInt16 = 0xE3
+}
+
+/// Sends pointer, key, and text events to the authenticated target.
+@MainActor
+final class RemoteInputModel: ObservableObject {
+    let peer: PeerRecord
+
+    @Published private(set) var armed: Set<UInt16> = []
+    @Published private(set) var cursor = CGPoint(x: 0.5, y: 0.5)
+
+    private let control: SealedChannel
+    private let udp: UDPInputSender
+    private let feedback = UIImpactFeedbackGenerator(style: .light)
+    private var hardwareModifiers: Set<UInt16> = []
+
+    init(remote: RemoteSession) {
+        self.peer = remote.peer
+        self.control = remote.control
+        self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
+        self.udp.start()
+        self.feedback.prepare()
+    }
+
+    func stop() {
+        udp.stop()
+    }
+
+    // MARK: Pointer
+
+    func move(by delta: CGSize, in size: CGSize) {
+        guard size.width > 1, size.height > 1 else { return }
+        let sensitivity: CGFloat = 1.7
+        cursor.x = min(max(cursor.x + delta.width / size.width * sensitivity, 0), 1)
+        cursor.y = min(max(cursor.y + delta.height / size.height * sensitivity, 0), 1)
+        udp.sendMove(display: 0, x: normalized(cursor.x), y: normalized(cursor.y))
+    }
+
+    func click(button: UInt8) {
+        sendButton(button: button, down: true)
+        sendButton(button: button, down: false)
+        feedback.impactOccurred()
+    }
+
+    func dragDown() {
+        sendButton(button: 0, down: true)
+        feedback.impactOccurred()
+    }
+
+    func dragUp() {
+        sendButton(button: 0, down: false)
+    }
+
+    func scroll(by delta: CGSize) {
+        let dx = Int32(clamping: Int(delta.width))
+        let dy = Int32(clamping: Int(-delta.height))
+        guard dx != 0 || dy != 0 else { return }
+        send(ScrollEventOut(display: 0, dx: dx, dy: dy))
+    }
+
+    private func sendButton(button: UInt8, down: Bool) {
+        send(
+            ButtonEventOut(
+                button: button,
+                down: down,
+                display: 0,
+                x: normalized(cursor.x),
+                y: normalized(cursor.y)
+            )
+        )
+    }
+
+    private func normalized(_ value: CGFloat) -> UInt16 {
+        UInt16(min(max(value, 0), 1) * 65_535)
+    }
+
+    // MARK: Keyboard
+
+    func tapKey(_ usage: UInt16) {
+        sendKey(usage, down: true)
+        sendKey(usage, down: false)
+        releaseArmed()
+        feedback.impactOccurred()
+    }
+
+    func toggleModifier(_ usage: UInt16) {
+        if armed.contains(usage) {
+            sendKey(usage, down: false)
+            armed.remove(usage)
+        } else {
+            sendKey(usage, down: true)
+            armed.insert(usage)
+        }
+        feedback.impactOccurred()
+    }
+
+    func sendText(_ text: String) {
+        guard !text.isEmpty else { return }
+        send(TextEventOut(text: text))
+    }
+
+    /// Handle a hardware keyboard event. Returns false when unhandled.
+    func hardwareKey(_ press: KeyPress) -> Bool {
+        guard let usage = Self.usage(for: press) else { return false }
+
+        let desired = Self.modifierUsages(press.modifiers)
+        for modifier in desired.subtracting(hardwareModifiers) {
+            sendKey(modifier, down: true)
+            hardwareModifiers.insert(modifier)
+        }
+        for modifier in hardwareModifiers.subtracting(desired) {
+            sendKey(modifier, down: false)
+            hardwareModifiers.remove(modifier)
+        }
+
+        switch press.phase {
+        case .down, .repeat:
+            sendKey(usage, down: true)
+        case .up:
+            sendKey(usage, down: false)
+        default:
+            break
+        }
+        return true
+    }
+
+    private func releaseArmed() {
+        guard !armed.isEmpty else { return }
+        for usage in armed {
+            sendKey(usage, down: false)
+        }
+        armed.removeAll()
+    }
+
+    private func sendKey(_ usage: UInt16, down: Bool) {
+        send(KeyEventOut(usage: usage, modifiers: 0, down: down))
+    }
+
+    private func send<T: Encodable>(_ value: T) {
+        guard let json = try? WireCodec.encode(value) else { return }
+        Task {
+            try? await control.send(json)
+        }
+    }
+
+    // MARK: Mapping
+
+    static func modifierUsages(_ modifiers: EventModifiers) -> Set<UInt16> {
+        var result: Set<UInt16> = []
+        if modifiers.contains(.shift) { result.insert(HIDUsage.shift) }
+        if modifiers.contains(.control) { result.insert(HIDUsage.control) }
+        if modifiers.contains(.option) { result.insert(HIDUsage.option) }
+        if modifiers.contains(.command) { result.insert(HIDUsage.command) }
+        return result
+    }
+
+    static func usage(for press: KeyPress) -> UInt16? {
+        switch press.key {
+        case .return: return HIDUsage.returnKey
+        case .space: return HIDUsage.space
+        case .delete: return HIDUsage.delete
+        case .escape: return HIDUsage.escape
+        case .tab: return HIDUsage.tab
+        case .leftArrow: return HIDUsage.left
+        case .rightArrow: return HIDUsage.right
+        case .upArrow: return HIDUsage.up
+        case .downArrow: return HIDUsage.down
+        case .home: return HIDUsage.home
+        case .end: return HIDUsage.end
+        case .pageUp: return HIDUsage.pageUp
+        case .pageDown: return HIDUsage.pageDown
+        default: break
+        }
+        return characterMap[press.characters.lowercased()]
+    }
+
+    static let characterMap: [String: UInt16] = [
+        "a": 0x04, "b": 0x05, "c": 0x06, "d": 0x07, "e": 0x08,
+        "f": 0x09, "g": 0x0A, "h": 0x0B, "i": 0x0C, "j": 0x0D,
+        "k": 0x0E, "l": 0x0F, "m": 0x10, "n": 0x11, "o": 0x12,
+        "p": 0x13, "q": 0x14, "r": 0x15, "s": 0x16, "t": 0x17,
+        "u": 0x18, "v": 0x19, "w": 0x1A, "x": 0x1B, "y": 0x1C,
+        "z": 0x1D,
+        "1": 0x1E, "2": 0x1F, "3": 0x20, "4": 0x21, "5": 0x22,
+        "6": 0x23, "7": 0x24, "8": 0x25, "9": 0x26, "0": 0x27,
+        " ": 0x2C, "-": 0x2D, "=": 0x2E, "[": 0x2F, "]": 0x30,
+        "\\": 0x31, ";": 0x33, "'": 0x34, "`": 0x35, ",": 0x36,
+        ".": 0x37, "/": 0x38,
+    ]
+}

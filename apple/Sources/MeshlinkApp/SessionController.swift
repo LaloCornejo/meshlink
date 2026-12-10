@@ -12,6 +12,7 @@ final class SessionController: ObservableObject {
     }
 
     @Published private(set) var state: State = .idle
+    @Published private(set) var remote: RemoteSession?
 
     private var channel: ControlChannel?
 
@@ -24,6 +25,7 @@ final class SessionController: ObservableObject {
     func disconnect() {
         Task { await channel?.close() }
         channel = nil
+        remote = nil
         state = .idle
     }
 
@@ -99,6 +101,11 @@ final class SessionController: ObservableObject {
             try await sealed.send(try WireCodec.encode(PingOut(tsMS: stamp)))
             let reply: PongIn = try WireCodec.decode(PongIn.self, from: try await sealed.receive())
             guard reply.tsMS == stamp else { throw PairingError.sas }
+            remote = RemoteSession(
+                peer: peer,
+                control: sealed,
+                inputKey: keys.inputClientToServer
+            )
             state = .authenticated(milliseconds: Date().timeIntervalSince(started) * 1000)
         } catch {
             state = .failed(error.localizedDescription)
@@ -108,4 +115,12 @@ final class SessionController: ObservableObject {
     private func next<T: Decodable>(_ channel: ControlChannel) async throws -> T {
         try WireCodec.decode(T.self, from: try await channel.receive())
     }
+}
+
+
+/// Everything the remote control screen needs after authentication.
+struct RemoteSession {
+    let peer: PeerRecord
+    let control: SealedChannel
+    let inputKey: Data
 }

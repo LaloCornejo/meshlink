@@ -399,7 +399,8 @@ Nothing else starts until this plan is confirmed.
 - Sealed UDP input with a replay window, wired into the target loop.
 - `meshlinkd doctor` reports Accessibility and displays.
 - Verified: a probe sweep moved the real cursor from 557,483 to 1114,625.
-- Pending: text verification on hardware and the iOS trackpad/keyboard UI.
+- iOS remote screen: trackpad gestures (move, tap, two-finger scroll, long-press drag), custom keyboard with sticky modifiers, hardware key mapping, Unicode text sheet, and the UDP sender.
+- Pending: text verification on hardware and the iOS device test.
 
 ### M1b — in progress
 
