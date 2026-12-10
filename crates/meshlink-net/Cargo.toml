@@ -9,6 +9,7 @@ license.workspace = true
 anyhow.workspace = true
 futures-util.workspace = true
 mdns-sd.workspace = true
+meshlink-crypto = { path = "../meshlink-crypto" }
 meshlink-proto = { path = "../meshlink-proto" }
 serde_json.workspace = true
 thiserror.workspace = true

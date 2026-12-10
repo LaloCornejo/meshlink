@@ -91,17 +91,15 @@ struct RootView: View {
         List {
             Section {
                 ForEach(peers) { peer in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(peer.name)
-                            .font(.headline)
-                        Text(peer.deviceID)
-                            .font(.system(.footnote, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        Text(peer.pairedAt, style: .date)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                    if let identity {
+                        NavigationLink {
+                            DeviceSessionView(peer: peer, identity: identity)
+                        } label: {
+                            row(peer)
+                        }
+                    } else {
+                        row(peer)
                     }
-                    .padding(.vertical, 4)
                 }
                 .onDelete { indexSet in
                     for index in indexSet {
@@ -114,6 +112,20 @@ struct RootView: View {
             }
         }
         .scrollContentBackground(.hidden)
+    }
+
+    private func row(_ peer: PeerRecord) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(peer.name)
+                .font(.headline)
+            Text(peer.deviceID)
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(.secondary)
+            Text(peer.pairedAt, style: .date)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 4)
     }
 
     private func loadIdentity() {

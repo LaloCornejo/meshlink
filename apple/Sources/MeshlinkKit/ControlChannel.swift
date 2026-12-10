@@ -23,6 +23,24 @@ public actor ControlChannel {
         try await task.send(.string(text))
     }
 
+    public func send(binary data: Data) async throws {
+        guard let task else { throw ChannelError.notConnected }
+        try await task.send(.data(data))
+    }
+
+    public func receiveBinary() async throws -> Data {
+        guard let task else { throw ChannelError.notConnected }
+        let message = try await task.receive()
+        switch message {
+        case .data(let data):
+            return data
+        case .string:
+            throw ChannelError.unexpectedText
+        @unknown default:
+            throw ChannelError.unsupportedMessage
+        }
+    }
+
     public func receive() async throws -> String {
         guard let task else { throw ChannelError.notConnected }
         let message = try await task.receive()
@@ -47,4 +65,5 @@ public actor ControlChannel {
 public enum ChannelError: Error {
     case notConnected
     case unsupportedMessage
+    case unexpectedText
 }

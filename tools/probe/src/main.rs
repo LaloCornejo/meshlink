@@ -6,6 +6,8 @@
 //! - `echo` connects to a peer and checks the round trip.
 
 mod pair;
+mod session;
+mod store;
 
 use std::time::Duration;
 
@@ -39,6 +41,11 @@ enum Command {
         url: String,
         #[arg(long, default_value = "meshlink-ping")]
         text: String,
+    },
+    /// Reconnect to the paired target and exchange sealed pings.
+    Session {
+        #[arg(long, default_value_t = 5)]
+        pings: u32,
     },
     /// Pair with a target using its meshlink:// link.
     Pair {
@@ -87,6 +94,7 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Session { pings } => session::run(pings).await,
         Command::Pair { link, name, yes } => pair::run(&link, &name, yes).await,
         Command::Echo { url, text } => {
             let started = std::time::Instant::now();

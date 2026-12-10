@@ -73,6 +73,7 @@ pub enum ControlMessage {
     PairCommit(PairCommit),
     AuthChallenge(AuthChallenge),
     AuthResponse(AuthResponse),
+    AuthOk(AuthOk),
     LeaseRequest(LeaseRequest),
     LeaseGrant(LeaseGrant),
     LeaseRelease(LeaseRelease),
@@ -135,6 +136,11 @@ pub struct PairCommit {
 pub struct AuthChallenge {
     pub nonce: String,
     pub ephemeral: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthOk {
+    pub device_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

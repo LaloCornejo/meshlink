@@ -103,6 +103,25 @@ cargo run -p meshlinkd -- pair --yes --host 127.0.0.1 --port 47810
 cargo run -p meshlink-probe -- pair --link "meshlink://pair?..." --yes
 ```
 
+## Reconnect and sealed control (M1b)
+
+Start the target after pairing:
+
+```sh
+cargo run -p meshlinkd -- target --name "Mac"
+```
+
+Prove the sealed session on the command line:
+
+```sh
+cargo run -p meshlink-probe -- session --pings 5
+```
+
+Expected: `authenticated`, five pongs around 1–3 ms, and a lease grant.
+
+In the iOS app, open a paired device and tap Connect. The screen shows
+"Sealed session" with the round-trip time.
+
 Generate the Xcode project after installing XcodeGen (brew or the GitHub release):
 
 ```sh

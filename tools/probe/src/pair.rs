@@ -7,7 +7,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use meshlink_crypto::{derive_session, pair_transcript, Ephemeral, Identity, PublicIdentity};
+use meshlink_crypto::{derive_session, pair_transcript, Ephemeral, PublicIdentity};
 use meshlink_proto::{
     ControlMessage, Hello, PairBegin, PairCommit, PairProof, PairingCode, PROTOCOL_VERSION,
 };
@@ -43,7 +43,7 @@ pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
         .context("payload base64")?;
     let code = PairingCode::decode(&payload).context("pairing payload")?;
 
-    let identity = Identity::generate();
+    let identity = crate::store::load_or_create_identity()?;
     let public = identity.public();
     let device_id = hex::encode(public.fingerprint());
 
@@ -63,11 +63,14 @@ pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
     )
     .await?;
 
-    match next(&mut ws).await? {
-        ControlMessage::HelloOk(hello) => println!("target: {} ({})", hello.name, hello.device_id),
+    let hello_ok = match next(&mut ws).await? {
+        ControlMessage::HelloOk(hello) => {
+            println!("target: {} ({})", hello.name, hello.device_id);
+            hello
+        }
         ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
         other => bail!("expected hello_ok, got {other:?}"),
-    }
+    };
 
     let begin = match next(&mut ws).await? {
         ControlMessage::PairBegin(begin) => begin,
@@ -127,7 +130,18 @@ pub async fn run(link: &str, name: &str, yes: bool) -> Result<()> {
 
     match next(&mut ws).await? {
         ControlMessage::PairCommit(commit) if commit.sas == session.sas => {
-            println!("paired with {}", begin.device_id);
+            crate::store::save_target(&crate::store::TargetRecord {
+                device_id: begin.device_id.clone(),
+                name: hello_ok.name,
+                signing: STANDARD.encode(target.signing),
+                agreement: STANDARD.encode(target.agreement),
+                url: format!("ws://{host}:{port}"),
+            })?;
+            println!(
+                "paired with {}; state in {}",
+                begin.device_id,
+                crate::store::path_display()
+            );
             Ok(())
         }
         ControlMessage::PairCommit(_) => bail!("target SAS mismatch"),

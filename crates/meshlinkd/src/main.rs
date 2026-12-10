@@ -5,6 +5,7 @@
 
 mod pairing;
 mod store;
+mod target;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -20,6 +21,15 @@ struct Cli {
 enum Command {
     /// Advertise over Bonjour and accept WebSocket connections.
     Serve {
+        /// Friendly name shown to controllers.
+        #[arg(long, default_value = "meshlink target")]
+        name: String,
+        /// Control port.
+        #[arg(long, default_value_t = meshlink_proto::CONTROL_PORT)]
+        port: u16,
+    },
+    /// Advertise and accept authenticated controllers.
+    Target {
         /// Friendly name shown to controllers.
         #[arg(long, default_value = "meshlink target")]
         name: String,
@@ -63,6 +73,7 @@ async fn main() -> Result<()> {
             );
             meshlink_net::run_echo_server(port).await
         }
+        Command::Target { name, port } => target::run(name, port).await,
         Command::Pair {
             name,
             port,

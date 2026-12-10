@@ -4,6 +4,8 @@
 //! The real session layer (pairing, leases, UDP input) lands in M1 and M2,
 //! but it will slot into the same `Peer` and listener types.
 
+pub mod session;
+
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};

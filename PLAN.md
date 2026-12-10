@@ -393,5 +393,13 @@ Nothing else starts until this plan is confirmed.
 - iOS app: SwiftUI scanner, paste fallback, Keychain identity, paired device list.
 - Pending: Xcode project generation, simulator build, and an on-device camera test.
 
+### M1b — in progress
+
+- Sealed control frames after `auth_ok`, counter nonces, replay window.
+- Reconnect authentication: signed ephemeral transcript, stored peer key check.
+- Target loop: advertise, authenticate, ping/pong, lease grant, event counting.
+- Probe session verified at 1–3 ms sealed round trip.
+- Swift: `SealedChannel`, `SessionController`, and a Connect button on each paired device. Typechecked; device test pending.
+
 - Deviation: the Swift probe runs on macOS, not on iOS. The iPhone and iPad app needs an Xcode project and signing, so that lands in M1. Add about 3 days to the M1 estimate for the Xcode target, entitlements, and provisioning.
 

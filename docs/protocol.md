@@ -82,6 +82,7 @@ window.
 | `pair_commit` | both | SAS confirmation |
 | `auth_challenge` | target | Random 32-byte nonce |
 | `auth_response` | controller | Device id, signature, ephemeral X25519 key |
+| `auth_ok` | target | Last plaintext frame. Sealed frames follow |
 | `lease_request` | controller | Ask for exclusive input |
 | `lease_grant` | target | Lease id, owner, TTL in milliseconds |
 | `lease_release` | either | Drop the lease |
@@ -202,9 +203,10 @@ payload[length] | tag[16]
 2. Target replies `hello_ok` and `auth_challenge` with a 32-byte nonce.
 3. Controller sends `auth_response` with a signature and an ephemeral X25519
    public key.
-4. Target verifies the signature, replies with its ephemeral key, and both
-   derive session keys.
-5. The control channel switches to sealed frames.
+4. Target verifies the signature and derives the session keys.
+5. Target sends `auth_ok`. It is the last plaintext frame.
+6. Both sides switch to sealed frames. The controller's first sealed frame is a
+   `ping`; the target answers with a sealed `pong`.
 
 ### 6.3 Lease
 

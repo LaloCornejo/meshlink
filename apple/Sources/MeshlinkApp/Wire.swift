@@ -82,6 +82,51 @@ struct PairCommitReply: Decodable {
     let sas: String
 }
 
+struct AuthChallenge: Decodable {
+    let nonce: String
+    let ephemeral: String
+}
+
+struct AuthResponse: Encodable {
+    let t = "auth_response"
+    let deviceID: String
+    let signature: String
+    let ephemeral: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case deviceID = "device_id"
+        case signature
+        case ephemeral
+    }
+}
+
+struct AuthOk: Decodable {
+    let deviceID: String
+
+    enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id"
+    }
+}
+
+struct PingOut: Encodable {
+    let t = "ping"
+    let tsMS: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case tsMS = "ts_ms"
+    }
+}
+
+struct PongIn: Decodable {
+    let tsMS: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case tsMS = "ts_ms"
+    }
+}
+
 struct WireError: Decodable {
     let code: String
     let message: String

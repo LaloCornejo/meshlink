@@ -8,6 +8,8 @@ struct PeerRecord: Codable, Identifiable, Equatable {
     let name: String
     let signing: Data
     let agreement: Data
+    let host: String
+    let port: UInt16
     let pairedAt: Date
 
     enum CodingKeys: String, CodingKey {
@@ -15,6 +17,8 @@ struct PeerRecord: Codable, Identifiable, Equatable {
         case name
         case signing
         case agreement
+        case host
+        case port
         case pairedAt = "paired_at"
     }
 }
