@@ -7,15 +7,16 @@ Codename: `meshlink`. Brand name comes before release.
 
 ## Status
 
-Milestone M0. Discovery and transport skeleton are working.
+Working prototype, 2026-12-10.
 
-- Bonjour discovery both directions: Rust to Swift and Swift to Rust.
-- WebSocket echo between Rust and Swift.
-- Identity, session key schedule, sealing, and replay window in both languages,
-  pinned by shared test vectors.
-- Protocol spec and pairing design written.
+- iPhone 15 on iOS 27.3 controls a Mac and a Windows PC over LAN or Tailscale.
+- Pairing with a scanned QR and a six-digit SAS.
+- Trackpad, clicks, scroll, on-screen keyboard, hardware keyboard, and file transfer.
+- Sealed control frames and UDP input, with a 5 s keepalive and idle-sleep guard.
+- The iOS app builds with xtool; the Mac and PC targets run `meshlinkd`.
 
-No input injection yet. See `PLAN.md` for the full schedule.
+Remaining: cursor edge switching, in-app screen viewer, multi-monitor, Windows
+H.264, packaging, and the ATS development exception. See `PLAN.md`.
 
 ## Layout
 
