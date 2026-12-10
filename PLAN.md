@@ -410,7 +410,8 @@ Nothing else starts until this plan is confirmed.
 - Windows target M3: `SendInput` mouse, buttons, wheel, Unicode text, HID to virtual-key mapping, extended keys, and per-monitor DPI v2. Cross-checked for `x86_64-pc-windows-msvc`; runtime test on the PC pending.
 - Device test passed on 2026-12-10: iPhone 15 (iOS 27.3), xtool build, pairing and sealed session over Tailscale, trackpad, keyboard, file transfer, 5 s keepalive, idle-sleep off. Firewall rule requires the ad-hoc-signed daemon.
 - Windows runtime verified on 2026-12-10: pairing over LAN, cursor, keyboard, and mouse from the iPhone. ffmpeg is absent on the PC, so capture stays MJPEG there.
-- Pending: edge switching, in-app viewer, multi-monitor, packaging.
+- M4 contract written in `docs/edge-switching.md`: daemon pairing, macOS tap, Windows hooks, layout, leases, staged M4a/M4b/M4c.
+- Pending: edge switching implementation, in-app viewer, multi-monitor, packaging.
 
 ### M1b — in progress
 
