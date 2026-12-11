@@ -10,7 +10,7 @@ members = [
     "crates/meshlinkd",
     "tools/probe",
 ]
-exclude = ["apps/desktop/src-tauri"]
+exclude = ["apps/desktop/src-tauri", "apps/windows/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

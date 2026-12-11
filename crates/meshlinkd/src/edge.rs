@@ -1,6 +1,7 @@
 //! Edge controller: capture local input and forward it to a paired neighbor.
 
 use std::collections::HashSet;
+use std::io::BufRead;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -28,7 +29,10 @@ type ClientStream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
 type ClientControl = SealedControl<ClientSink, ClientStream>;
 
 /// Run an edge session until stopped.
-#[allow(clippy::too_many_lines)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the capture and forwarding state machine is easier to audit in one place"
+)]
 pub async fn run(side_name: &str) -> Result<()> {
     let side = match side_name {
         "left" => EdgeSide::Left,
@@ -70,6 +74,22 @@ pub async fn run(side_name: &str) -> Result<()> {
             EdgeSide::Right => "right",
         }
     );
+
+    // The desktop shell sends "stop" on stdin before closing the pipe. This
+    // gives the controller a chance to release held keys and buttons instead
+    // of being terminated while a modifier is down.
+    let (stop_tx, mut stop_rx) = tokio::sync::mpsc::channel::<()>(1);
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        for line in stdin.lock().lines().map_while(Result::ok) {
+            if line.trim() == "stop" {
+                if stop_tx.blocking_send(()).is_err() {
+                    break;
+                }
+                break;
+            }
+        }
+    });
 
     let mut sequence = 0_u32;
     let mut x = 0_u16;
@@ -147,6 +167,10 @@ pub async fn run(side_name: &str) -> Result<()> {
                 println!("edge stopped");
                 break;
             }
+            _ = stop_rx.recv() => {
+                println!("edge stopped");
+                break;
+            }
         }
     }
 
@@ -207,7 +231,11 @@ async fn release(
     Ok(())
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a clamped unit interval maps exactly onto the u16 input range"
+)]
 fn normalized(value: f64) -> u16 {
     (value.clamp(0.0, 1.0) * 65_535.0) as u16
 }

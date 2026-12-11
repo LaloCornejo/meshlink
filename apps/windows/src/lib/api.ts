@@ -1,0 +1,26 @@
+import { invoke } from "@tauri-apps/api/core";
+
+import type {
+  ActivityView,
+  LayoutSettings,
+  Status,
+} from "../types";
+
+export const api = {
+  status: () => invoke<Status>("status"),
+  startTarget: () => invoke<void>("start_target"),
+  stopTarget: () => invoke<void>("stop_target"),
+  startPairing: (host: string | null) =>
+    invoke<void>("start_pairing", { host: host || null }),
+  pairWithLink: (link: string) => invoke<void>("pair_with_link", { link }),
+  confirmPairing: () => invoke<void>("confirm_pairing"),
+  cancelPairing: () => invoke<void>("cancel_pairing"),
+  startEdge: (side: "left" | "right") => invoke<void>("start_edge", { side }),
+  stopEdge: () => invoke<void>("stop_edge"),
+  saveLayout: (settings: LayoutSettings) =>
+    invoke<void>("save_layout", { settings }),
+  loadLayout: () => invoke<LayoutSettings>("load_layout"),
+  activity: (since: number) => invoke<ActivityView>("activity", { since }),
+  unpair: (deviceId: string) => invoke<void>("unpair", { deviceId }),
+  openDataDir: () => invoke<void>("open_data_dir"),
+};

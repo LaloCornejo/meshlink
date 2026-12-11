@@ -1,0 +1,566 @@
+//! Supervise `meshlinkd.exe` and turn its output into UI state.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::parse::{self, Event, Source};
+use crate::state::{self, AppState, PairKind, PairPhase, CONTROL_PORT, PAIRING_PORT};
+use crate::tray;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Clone, Copy)]
+enum StdinMode {
+    Pipe,
+    Null,
+}
+
+pub fn resolve_engine(app: &AppHandle) -> Option<PathBuf> {
+    if let Ok(value) = std::env::var("MESHLINKD_BIN") {
+        let path = PathBuf::from(value);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+
+    let file_name = if cfg!(windows) {
+        "meshlinkd.exe"
+    } else {
+        "meshlinkd"
+    };
+    let mut candidates = Vec::new();
+
+    if let Ok(current) = std::env::current_exe() {
+        if let Some(dir) = current.parent() {
+            candidates.push(dir.join(file_name));
+            candidates.push(dir.join("bin").join(file_name));
+        }
+    }
+    if let Ok(resource) = app.path().resource_dir() {
+        candidates.push(resource.join(file_name));
+        candidates.push(resource.join("bin").join(file_name));
+    }
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    candidates.push(manifest.join("bin").join(file_name));
+    if cfg!(windows) {
+        candidates.push(
+            manifest
+                .join("bin")
+                .join("meshlinkd-x86_64-pc-windows-msvc.exe"),
+        );
+    }
+    if let Some(root) = manifest
+        .parent()
+        .and_then(|path| path.parent())
+        .and_then(|path| path.parent())
+    {
+        candidates.push(root.join("target").join("release").join(file_name));
+        candidates.push(root.join("target").join("debug").join(file_name));
+    }
+
+    candidates.into_iter().find(|path| path.is_file())
+}
+
+fn spawn(app: &AppHandle, args: &[String], stdin: StdinMode) -> Result<Child, String> {
+    let path = resolve_engine(app).ok_or_else(|| {
+        "meshlinkd.exe was not found. Build it with `cargo build --release -p meshlinkd`, then place it next to meshlink.exe.".to_owned()
+    })?;
+    let mut command = Command::new(&path);
+    command
+        .args(args)
+        .env("NO_COLOR", "1")
+        .env(
+            "RUST_LOG",
+            std::env::var("MESHLINK_LOG").unwrap_or_else(|_| "info".to_owned()),
+        )
+        .stdin(match stdin {
+            StdinMode::Pipe => Stdio::piped(),
+            StdinMode::Null => Stdio::null(),
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .spawn()
+        .map_err(|error| format!("start {}: {error}", path.display()))
+}
+
+fn attach(app: &AppHandle, child: &mut Child, source: Source, generation: u64) {
+    if let Some(stdout) = child.stdout.take() {
+        let handle = app.clone();
+        thread::spawn(move || pump(&handle, stdout, source, generation));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        let handle = app.clone();
+        thread::spawn(move || pump(&handle, stderr, source, generation));
+    }
+}
+
+fn pump<R: Read + Send + 'static>(app: &AppHandle, reader: R, source: Source, generation: u64) {
+    for line in BufReader::new(reader).lines().map_while(Result::ok) {
+        let Some(text) = parse::clean(&line) else {
+            continue;
+        };
+        handle_line(app, source, generation, &text);
+    }
+}
+
+fn handle_line(app: &AppHandle, source: Source, generation: u64, text: &str) {
+    let state = app.state::<AppState>();
+    if generation != generation_for(&state, source) {
+        return;
+    }
+    state.log(source.label(), text);
+
+    let Some(event) = parse::classify(source, text) else {
+        return;
+    };
+    let mut changed = true;
+
+    match event {
+        Event::Link(link) => {
+            if let Ok(mut runtime) = state.pairing.lock() {
+                if runtime.kind == Some(PairKind::Target) {
+                    runtime.phase = PairPhase::Waiting;
+                    runtime.link = Some(link);
+                    runtime.last_output = Instant::now();
+                }
+            }
+        }
+        Event::Sas(sas) => {
+            if let Ok(mut runtime) = state.pairing.lock() {
+                runtime.phase = PairPhase::Confirming;
+                runtime.sas = Some(sas);
+                runtime.message = None;
+                runtime.last_output = Instant::now();
+            }
+        }
+        Event::Paired(name) => {
+            if let Ok(mut runtime) = state.pairing.lock() {
+                runtime.phase = PairPhase::Paired;
+                runtime.message = Some(match name {
+                    Some(name) if !name.is_empty() => format!("Paired with {name}."),
+                    _ => "Paired.".to_owned(),
+                });
+                runtime.last_output = Instant::now();
+            }
+            if source == Source::Pairing {
+                state.log("app", "Pairing complete. Pairing listener stopped.");
+                kill_slot(&state.pairing_child);
+            }
+        }
+        Event::PairFailed(message) => {
+            if let Ok(mut runtime) = state.pairing.lock() {
+                runtime.phase = PairPhase::Failed;
+                runtime.message = Some(message);
+                runtime.last_output = Instant::now();
+            }
+        }
+        Event::PeerOnline(id) => {
+            if !id.is_empty() {
+                if let Ok(mut peers) = state.online_peers.lock() {
+                    peers.insert(id);
+                }
+            } else {
+                changed = false;
+            }
+        }
+        Event::PeerOffline => {
+            if let Ok(mut peers) = state.online_peers.lock() {
+                peers.clear();
+            }
+        }
+    }
+
+    if changed {
+        let _ = app.emit("state-changed", ());
+    }
+}
+
+fn generation_for(state: &AppState, source: Source) -> u64 {
+    match source {
+        Source::Target => state.target_generation.load(Ordering::SeqCst),
+        Source::Pairing | Source::PairClient => state.pairing_generation.load(Ordering::SeqCst),
+        Source::Edge => state.edge_generation.load(Ordering::SeqCst),
+    }
+}
+
+fn next_generation(counter: &std::sync::atomic::AtomicU64) -> u64 {
+    counter.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+fn child_alive(slot: &Mutex<Option<Child>>) -> bool {
+    let mut guard = match slot.lock() {
+        Ok(guard) => guard,
+        Err(error) => error.into_inner(),
+    };
+    let Some(child) = guard.as_mut() else {
+        return false;
+    };
+    match child.try_wait() {
+        Ok(None) => true,
+        Ok(Some(_)) | Err(_) => {
+            *guard = None;
+            false
+        }
+    }
+}
+
+fn kill_slot(slot: &Mutex<Option<Child>>) {
+    let mut guard = match slot.lock() {
+        Ok(guard) => guard,
+        Err(error) => error.into_inner(),
+    };
+    if let Some(mut child) = guard.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// Ask the edge controller to release held keys and buttons before it exits.
+/// Older engines ignore the command; they still get terminated after the
+/// grace period.
+fn stop_edge_child(child: &mut Child, grace: Duration) -> Option<String> {
+    if child.try_wait().ok().flatten().is_some() {
+        return None;
+    }
+    let mut write_error = None;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Err(error) = stdin.write_all(b"stop\n").and_then(|()| stdin.flush()) {
+            write_error = Some(format!("edge stop request failed: {error}"));
+        }
+    }
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return write_error,
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    write_error
+}
+
+pub fn refresh_process_state(state: &AppState) {
+    let target_running = child_alive(&state.target);
+    let _ = child_alive(&state.edge);
+    let pairing_running = child_alive(&state.pairing_child);
+
+    if !target_running {
+        if let Ok(mut peers) = state.online_peers.lock() {
+            peers.clear();
+        }
+    }
+
+    if !pairing_running {
+        if let Ok(mut runtime) = state.pairing.lock() {
+            if runtime.phase.is_active() && runtime.last_output.elapsed() >= Duration::from_secs(2)
+            {
+                runtime.phase = PairPhase::Failed;
+                runtime.message =
+                    Some("The pairing process ended before a device was confirmed.".to_owned());
+            }
+        }
+    }
+}
+
+pub fn running(state: &AppState) -> (bool, bool) {
+    refresh_process_state(state);
+    (child_alive(&state.target), child_alive(&state.edge))
+}
+
+pub fn start_target(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut slot = state
+        .target
+        .lock()
+        .map_err(|_| "target state is locked".to_owned())?;
+    if let Some(child) = slot.as_mut() {
+        if child.try_wait().ok().flatten().is_none() {
+            return Ok(());
+        }
+        *slot = None;
+    }
+
+    let generation = next_generation(&state.target_generation);
+    let args = vec![
+        "target".to_owned(),
+        "--name".to_owned(),
+        state.name.clone(),
+        "--port".to_owned(),
+        CONTROL_PORT.to_string(),
+    ];
+    let mut child = spawn(app, &args, StdinMode::Null)?;
+    attach(app, &mut child, Source::Target, generation);
+    *slot = Some(child);
+    state.log("app", "Target started.");
+    drop(slot);
+    tray::refresh(app);
+    let _ = app.emit("state-changed", ());
+    Ok(())
+}
+
+pub fn stop_target(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let pairing_active = state
+        .pairing
+        .lock()
+        .map(|runtime| runtime.phase.is_active())
+        .unwrap_or(false);
+    if pairing_active {
+        cancel_pairing(app);
+    }
+    next_generation(&state.target_generation);
+    kill_slot(&state.target);
+    if let Ok(mut peers) = state.online_peers.lock() {
+        peers.clear();
+    }
+    state.log("app", "Target stopped.");
+    tray::refresh(app);
+    let _ = app.emit("state-changed", ());
+}
+
+pub fn start_pairing(app: &AppHandle, host: Option<String>) -> Result<(), String> {
+    cancel_pairing(app);
+    start_target(app)?;
+
+    let state = app.state::<AppState>();
+    {
+        let mut runtime = state
+            .pairing
+            .lock()
+            .map_err(|_| "pairing state is locked".to_owned())?;
+        runtime.reset();
+        runtime.kind = Some(PairKind::Target);
+        runtime.phase = PairPhase::Waiting;
+        runtime.last_output = Instant::now();
+    }
+    let generation = next_generation(&state.pairing_generation);
+
+    let mut args = vec![
+        "pair".to_owned(),
+        "--name".to_owned(),
+        state.name.clone(),
+        "--port".to_owned(),
+        PAIRING_PORT.to_string(),
+        "--target-port".to_owned(),
+        CONTROL_PORT.to_string(),
+    ];
+    if let Some(host) = host.map(|value| value.trim().to_owned()) {
+        if !host.is_empty() {
+            args.push("--host".to_owned());
+            args.push(host);
+        }
+    }
+
+    match spawn(app, &args, StdinMode::Pipe) {
+        Ok(mut child) => {
+            attach(app, &mut child, Source::Pairing, generation);
+            if let Ok(mut slot) = state.pairing_child.lock() {
+                *slot = Some(child);
+            }
+            state.log("app", "Pairing code requested.");
+            tray::refresh(app);
+            let _ = app.emit("state-changed", ());
+            Ok(())
+        }
+        Err(error) => {
+            if let Ok(mut runtime) = state.pairing.lock() {
+                runtime.phase = PairPhase::Failed;
+                runtime.message = Some(error.clone());
+            }
+            Err(error)
+        }
+    }
+}
+
+pub fn pair_with_link(app: &AppHandle, link: &str) -> Result<(), String> {
+    let link = link.trim();
+    if !link.starts_with("meshlink://pair?") {
+        return Err("Paste a meshlink://pair link from the Mac.".to_owned());
+    }
+    cancel_pairing(app);
+
+    let state = app.state::<AppState>();
+    {
+        let mut runtime = state
+            .pairing
+            .lock()
+            .map_err(|_| "pairing state is locked".to_owned())?;
+        runtime.reset();
+        runtime.kind = Some(PairKind::Controller);
+        runtime.phase = PairPhase::Waiting;
+        runtime.last_output = Instant::now();
+    }
+    let generation = next_generation(&state.pairing_generation);
+    let args = vec![
+        "pair-client".to_owned(),
+        "--link".to_owned(),
+        link.to_owned(),
+        "--name".to_owned(),
+        state.name.clone(),
+    ];
+
+    match spawn(app, &args, StdinMode::Pipe) {
+        Ok(mut child) => {
+            attach(app, &mut child, Source::PairClient, generation);
+            if let Ok(mut slot) = state.pairing_child.lock() {
+                *slot = Some(child);
+            }
+            state.log("app", "Connecting to the Mac pairing code.");
+            tray::refresh(app);
+            let _ = app.emit("state-changed", ());
+            Ok(())
+        }
+        Err(error) => {
+            if let Ok(mut runtime) = state.pairing.lock() {
+                runtime.phase = PairPhase::Failed;
+                runtime.message = Some(error.clone());
+            }
+            Err(error)
+        }
+    }
+}
+
+pub fn confirm_pairing(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    {
+        let runtime = state
+            .pairing
+            .lock()
+            .map_err(|_| "pairing state is locked".to_owned())?;
+        if runtime.phase != PairPhase::Confirming {
+            return Err("The pairing code is not ready to confirm.".to_owned());
+        }
+    }
+    let mut guard = state
+        .pairing_child
+        .lock()
+        .map_err(|_| "pairing process is locked".to_owned())?;
+    let Some(child) = guard.as_mut() else {
+        return Err("The pairing process is not running.".to_owned());
+    };
+    let Some(stdin) = child.stdin.as_mut() else {
+        return Err("The pairing process has no input pipe.".to_owned());
+    };
+    stdin
+        .write_all(b"\n")
+        .and_then(|()| stdin.flush())
+        .map_err(|error| format!("confirm pairing: {error}"))?;
+    state.log("app", "Pairing code confirmed.");
+    let _ = app.emit("state-changed", ());
+    Ok(())
+}
+
+pub fn cancel_pairing(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let active = state
+        .pairing
+        .lock()
+        .map(|runtime| runtime.phase.is_active())
+        .unwrap_or(false);
+    next_generation(&state.pairing_generation);
+    kill_slot(&state.pairing_child);
+    if let Ok(mut runtime) = state.pairing.lock() {
+        if runtime.phase.is_active() || active {
+            state.log("app", "Pairing cancelled.");
+        }
+        runtime.reset();
+    }
+    tray::refresh(app);
+    let _ = app.emit("state-changed", ());
+}
+
+pub fn start_edge(app: &AppHandle, side: &str) -> Result<(), String> {
+    if !matches!(side, "left" | "right") {
+        return Err("Edge must be left or right.".to_owned());
+    }
+    if state::load_target().is_none() {
+        return Err("Pair with the Mac first. The PC needs a stored Mac target.".to_owned());
+    }
+
+    let state = app.state::<AppState>();
+    if child_alive(&state.edge) {
+        stop_edge(app);
+    }
+    let generation = next_generation(&state.edge_generation);
+    let args = vec!["edge".to_owned(), "--edge".to_owned(), side.to_owned()];
+    let mut child = spawn(app, &args, StdinMode::Pipe)?;
+    attach(app, &mut child, Source::Edge, generation);
+    if let Ok(mut slot) = state.edge.lock() {
+        *slot = Some(child);
+    }
+
+    let mut layout = state::load_layout();
+    layout.resolved_side = side.to_owned();
+    let _ = state::save_layout(&layout);
+
+    state.log("app", &format!("Edge control started on the {side} edge."));
+    tray::refresh(app);
+    let _ = app.emit("state-changed", ());
+    Ok(())
+}
+
+pub fn stop_edge(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    next_generation(&state.edge_generation);
+    let child = state.edge.lock().ok().and_then(|mut guard| guard.take());
+    if let Some(mut child) = child {
+        if let Some(error) = stop_edge_child(&mut child, Duration::from_millis(1500)) {
+            state.log("app", &error);
+        }
+    }
+    state.log("app", "Edge control stopped.");
+    tray::refresh(app);
+    let _ = app.emit("state-changed", ());
+}
+
+pub fn shutdown(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state.quitting.store(true, Ordering::SeqCst);
+    next_generation(&state.target_generation);
+    next_generation(&state.pairing_generation);
+    next_generation(&state.edge_generation);
+    if let Ok(mut guard) = state.edge.lock() {
+        if let Some(mut child) = guard.take() {
+            if let Some(error) = stop_edge_child(&mut child, Duration::from_millis(700)) {
+                state.log("app", &error);
+            }
+        }
+    }
+    kill_slot(&state.target);
+    kill_slot(&state.pairing_child);
+    if let Ok(mut runtime) = state.pairing.lock() {
+        runtime.reset();
+    };
+}
+
+pub fn auto_start(app: &AppHandle) {
+    if let Err(error) = start_target(app) {
+        let state = app.state::<AppState>();
+        state.log("app", &error);
+    }
+}
+
+pub fn cleanup(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    refresh_process_state(&state);
+}

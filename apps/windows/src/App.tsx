@@ -1,0 +1,183 @@
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, X } from "lucide-react";
+
+import { ActivityDialog } from "./components/ActivityDialog";
+import { CanvasPane } from "./components/Canvas";
+import { Inspector } from "./components/Inspector";
+import { OrbitalMark } from "./components/OrbitalMark";
+import { PairingDialog } from "./components/PairingDialog";
+import { Sidebar } from "./components/Sidebar";
+import { StatusBar } from "./components/StatusBar";
+import { TitleBar } from "./components/TitleBar";
+import { api } from "./lib/api";
+import { buildPlates, computeBridges, computeEdge } from "./lib/layout";
+import { useLayout } from "./lib/useLayout";
+import { useStatus } from "./lib/useStatus";
+import type { EdgeSide } from "./types";
+
+export function App() {
+  const { status, error, refresh } = useStatus();
+  const {
+    layout,
+    loaded,
+    move,
+    arrange,
+    setEdgeOverride,
+    setResolvedSide,
+  } = useLayout(status);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pairingOpen, setPairingOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const plates = useMemo(
+    () => (status && layout ? buildPlates(status, layout) : []),
+    [status, layout],
+  );
+  const bridges = useMemo(() => computeBridges(plates), [plates]);
+  const placement = useMemo(() => computeEdge(plates), [plates]);
+  const effectiveSide: EdgeSide =
+    layout && layout.edgeOverride !== "auto" ? layout.edgeOverride : placement.side;
+  const selected = plates.find((plate) => plate.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (!selectedId && plates.length > 0) {
+      const primary = plates.find((plate) => plate.primary) ?? plates[0];
+      setSelectedId(primary.id);
+    } else if (selectedId && !plates.some((plate) => plate.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [plates, selectedId]);
+
+  useEffect(() => {
+    if (!layout || status?.edgeRunning) return;
+    if (layout.resolvedSide !== effectiveSide) {
+      setResolvedSide(effectiveSide);
+    }
+  }, [effectiveSide, layout, setResolvedSide, status?.edgeRunning]);
+
+  useEffect(() => {
+    if (error) setNotice(error);
+  }, [error]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 9000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const act = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+      await refresh();
+    } catch (reason) {
+      setNotice(String(reason));
+    }
+  };
+
+  const boot = !status || !layout || !loaded;
+
+  if (boot) {
+    return (
+      <div className="boot-screen">
+        <div className="boot-mark">
+          <OrbitalMark size={44} />
+        </div>
+        <h1 className="wordmark boot-wordmark">meshlink</h1>
+        {error ? (
+          <>
+            <p className="boot-copy">The desktop shell did not answer.</p>
+            <code className="boot-error">{error}</code>
+            <button
+              className="secondary-button boot-retry"
+              onClick={() => void refresh()}
+              type="button"
+            >
+              Retry
+            </button>
+          </>
+        ) : (
+          <p className="boot-copy">Starting meshlink.</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <TitleBar status={status} onPair={() => setPairingOpen(true)} />
+
+      <div className="app-body">
+        <Sidebar
+          effectiveSide={effectiveSide}
+          onPair={() => setPairingOpen(true)}
+          onSelect={setSelectedId}
+          onStartEdge={(side) => void act(() => api.startEdge(side))}
+          onStartTarget={() => void act(api.startTarget)}
+          onStopEdge={() => void act(api.stopEdge)}
+          onStopTarget={() => void act(api.stopTarget)}
+          plates={plates}
+          selectedId={selectedId}
+          status={status}
+        />
+        <div className="body-divider" />
+        <CanvasPane
+          onArrange={arrange}
+          onMove={move}
+          onPair={() => setPairingOpen(true)}
+          onSelect={setSelectedId}
+          plates={plates}
+          selectedId={selectedId}
+          status={status}
+        />
+        <div className="body-divider body-divider--inspector" />
+        <Inspector
+          bridges={bridges}
+          effectiveSide={effectiveSide}
+          layout={layout}
+          onSetEdgeOverride={setEdgeOverride}
+          onStartEdge={(side) => void act(() => api.startEdge(side))}
+          onStopEdge={() => void act(api.stopEdge)}
+          onUnpair={(deviceId) => {
+            setSelectedId(null);
+            void act(() => api.unpair(deviceId));
+          }}
+          placement={placement}
+          plates={plates}
+          selected={selected}
+          status={status}
+        />
+      </div>
+
+      <StatusBar onActivity={() => setActivityOpen(true)} status={status} />
+
+      {notice && (
+        <div className="notice" role="alert">
+          <AlertTriangle aria-hidden="true" size={13} strokeWidth={1.6} />
+          <span>{notice}</span>
+          <button
+            aria-label="Dismiss"
+            className="icon-button notice__close"
+            onClick={() => setNotice(null)}
+            type="button"
+          >
+            <X aria-hidden="true" size={12} strokeWidth={1.6} />
+          </button>
+        </div>
+      )}
+
+      <PairingDialog
+        onClose={() => setPairingOpen(false)}
+        onNotice={setNotice}
+        onRefresh={() => void refresh()}
+        open={pairingOpen}
+        status={status}
+      />
+      <ActivityDialog
+        onClose={() => setActivityOpen(false)}
+        onNotice={setNotice}
+        open={activityOpen}
+      />
+    </div>
+  );
+}

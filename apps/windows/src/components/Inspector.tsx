@@ -1,0 +1,273 @@
+import { useEffect, useState } from "react";
+import { Play, Square } from "lucide-react";
+
+import { groupId, platformLabel, scaleLabel } from "../lib/format";
+import { monitorPlateId } from "../lib/layout";
+import type {
+  Bridge,
+  EdgePlacement,
+  EdgeSide,
+  LayoutSettings,
+  Plate,
+  Status,
+} from "../types";
+
+interface InspectorProps {
+  status: Status;
+  plates: Plate[];
+  bridges: Bridge[];
+  selected: Plate | null;
+  layout: LayoutSettings;
+  placement: EdgePlacement;
+  effectiveSide: EdgeSide;
+  onSetEdgeOverride: (value: LayoutSettings["edgeOverride"]) => void;
+  onStartEdge: (side: EdgeSide) => void;
+  onStopEdge: () => void;
+  onUnpair: (deviceId: string) => void;
+}
+
+function facingEdge(plate: Plate, neighbor: Plate, bridge: Bridge): string {
+  if (bridge.vertical) {
+    return plate.x < neighbor.x ? "Right" : "Left";
+  }
+  return plate.y < neighbor.y ? "Bottom" : "Top";
+}
+
+function InfoRow({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="info-row">
+      <span>{label}</span>
+      <span className={mono ? "mono" : ""}>{value}</span>
+    </div>
+  );
+}
+
+export function Inspector({
+  status,
+  plates,
+  bridges,
+  selected,
+  layout,
+  placement,
+  effectiveSide,
+  onSetEdgeOverride,
+  onStartEdge,
+  onStopEdge,
+  onUnpair,
+}: InspectorProps) {
+  const [confirmForget, setConfirmForget] = useState(false);
+
+  useEffect(() => {
+    setConfirmForget(false);
+  }, [selected?.id]);
+
+  if (!selected) {
+    return (
+      <aside className="inspector">
+        <p className="micro">Screen</p>
+        <p className="inspector-empty">Select a screen.</p>
+      </aside>
+    );
+  }
+
+  const monitor =
+    selected.kind === "monitor"
+      ? status.monitors.find((item) => monitorPlateId(item) === selected.id)
+      : undefined;
+  const selectedBridges = bridges.filter(
+    (bridge) => bridge.aId === selected.id || bridge.bId === selected.id,
+  );
+  const isMac = selected.kind === "mac";
+  const macTarget = isMac && status.mac?.kind === "target";
+
+  return (
+    <aside className="inspector">
+      <p className="micro">Screen</p>
+      <h2 className="inspector-title">{selected.name}</h2>
+      <p className="inspector-meta">
+        <span>{platformLabel(selected.platform).toUpperCase()}</span>
+        <span className="inspector-meta__dot">·</span>
+        <span className="mono">{selected.detail}</span>
+      </p>
+
+      <div className="hairline inspector__hairline" />
+
+      {monitor && (
+        <>
+          <p className="micro">Panel</p>
+          <div className="info-table">
+            <InfoRow label="Resolution" mono value={selected.detail} />
+            <InfoRow
+              label="Position"
+              mono
+              value={`${monitor.x}, ${monitor.y}`}
+            />
+            <InfoRow label="Scale" mono value={scaleLabel(monitor.scale)} />
+            <InfoRow label="Role" value={monitor.primary ? "Primary" : "Extended"} />
+          </div>
+        </>
+      )}
+
+      {isMac && (
+        <>
+          <p className="micro">Role</p>
+          <div className="info-table">
+            <InfoRow
+              label="Mode"
+              value={
+                status.mac?.kind === "target"
+                  ? "This PC controls the Mac"
+                  : "The Mac controls this PC"
+              }
+            />
+            {status.mac?.address && (
+              <InfoRow label="Target" mono value={status.mac.address} />
+            )}
+            <InfoRow
+              label="State"
+              value={selected.online ? "online" : "paired"}
+            />
+          </div>
+        </>
+      )}
+
+      <div className="hairline inspector__hairline" />
+
+      <p className="micro">Bridge</p>
+      {selectedBridges.length > 0 ? (
+        <div className="info-table">
+          {selectedBridges.map((bridge) => {
+            const neighborId =
+              bridge.aId === selected.id ? bridge.bId : bridge.aId;
+            const neighbor = plates.find((plate) => plate.id === neighborId);
+            if (!neighbor) return null;
+            return (
+              <InfoRow
+                key={bridge.id}
+                label={`${facingEdge(selected, neighbor, bridge)} edge`}
+                value={neighbor.name}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <p className="inspector-note">
+          {isMac
+            ? "No bridge. Dock the Mac against a PC screen edge."
+            : "No bridge. Drag this screen against the Mac."}
+        </p>
+      )}
+
+      {macTarget && (
+        <>
+          <div className="hairline inspector__hairline" />
+          <p className="micro">Edge control</p>
+          <div className="segmented" role="group" aria-label="Edge side">
+            {(["auto", "left", "right"] as const).map((value) => (
+              <button
+                aria-pressed={layout.edgeOverride === value}
+                className={
+                  layout.edgeOverride === value ? "segmented__item is-on" : "segmented__item"
+                }
+                disabled={status.edgeRunning}
+                key={value}
+                onClick={() => onSetEdgeOverride(value)}
+                type="button"
+              >
+                {value === "auto" ? "Auto" : value === "left" ? "Left" : "Right"}
+              </button>
+            ))}
+          </div>
+
+          <div className="edge-state">
+            <span
+              className={`state-dot ${status.edgeRunning ? "state-dot--live" : "state-dot--idle"}`}
+            />
+            <span>
+              {status.edgeRunning
+                ? `Edge live on the ${status.edgeSide} edge`
+                : "Edge control stopped"}
+            </span>
+          </div>
+
+          {status.edgeRunning ? (
+            <button className="secondary-button" onClick={onStopEdge} type="button">
+              <Square aria-hidden="true" size={10} strokeWidth={2} />
+              Stop edge control
+            </button>
+          ) : (
+            <button
+              className="primary-button"
+              disabled={!status.enginePresent}
+              onClick={() => onStartEdge(effectiveSide)}
+              type="button"
+            >
+              <Play aria-hidden="true" size={10} strokeWidth={2} />
+              Start on the {effectiveSide} edge
+            </button>
+          )}
+
+          <p className="inspector-note">
+            {placement.between
+              ? "This screen sits between the PC displays. Windows captures the outer desktop edge, so choose the side that faces the Mac."
+              : effectiveSide === "left"
+                ? "Move left off the PC to reach the Mac. Move right to return."
+                : "Move right off the PC to reach the Mac. Move left to return."}
+          </p>
+          {layout.edgeOverride !== "auto" && (
+            <p className="inspector-faint">Manual side. Auto uses the Mac position.</p>
+          )}
+          {status.edgeRunning && status.edgeSide !== effectiveSide && (
+            <p className="inspector-faint">
+              Restart edge control to use the {effectiveSide} side.
+            </p>
+          )}
+        </>
+      )}
+
+      {isMac && !macTarget && (
+        <>
+          <div className="hairline inspector__hairline" />
+          <p className="micro">Edge control</p>
+          <p className="inspector-note">
+            This Mac controls this PC, so edge capture runs on the Mac. To drive
+            the Mac instead, pair this PC with the Mac's own pairing code.
+          </p>
+        </>
+      )}
+
+      <div className="inspector__spacer" />
+
+      {isMac && status.mac && (
+        <>
+          <div className="hairline inspector__hairline" />
+          <p className="micro">Identity</p>
+          <p className="inspector-id mono" title={groupId(status.mac.deviceId)}>
+            {groupId(status.mac.deviceId.slice(0, 16))}
+          </p>
+          <button
+            className={`text-button inspector__forget${confirmForget ? " is-confirm" : ""}`}
+            onClick={() => {
+              if (!confirmForget) {
+                setConfirmForget(true);
+                return;
+              }
+              onUnpair(status.mac!.deviceId);
+            }}
+            type="button"
+          >
+            {confirmForget ? "Confirm removal" : "Forget this Mac"}
+          </button>
+        </>
+      )}
+    </aside>
+  );
+}

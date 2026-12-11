@@ -53,6 +53,9 @@ entry point.
 Flow: load identity and target, connect WebSocket, authenticate with the
 challenge/response, derive session keys, request a lease, then start capture.
 
+The Windows shell writes `stop` and a newline to the edge process stdin to end a
+session. The loop releases held keys and buttons before it exits.
+
 ### 2.3 Multiple controllers on one target
 
 The target currently keeps one `InputOpener`. Change it to a map keyed by

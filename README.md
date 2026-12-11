@@ -22,14 +22,15 @@ Working prototype, 2026-12-10.
 Edge switching works both ways between the Mac and the PC. Pointer, clicks,
 keyboard, scroll, cursor hiding, and return are verified. The Windows side uses
 low-level hooks and must run in the interactive desktop session. The Windows
-GUI, in-app screen viewer, multi-monitor, packaging, and the ATS exception
-remain. See `PLAN.md`.
+GUI lives in `apps/windows/`; its runtime test on the PC, the in-app screen
+viewer, and the ATS exception remain. See `PLAN.md`.
 
 ## Layout
 
 ```
 crates/            Rust workspace: protocol, crypto, net, input, capture
-apps/desktop/      Tauri v2 desktop shell (M1)
+apps/windows/      Tauri v2 Windows client: tray, pairing, arrangement canvas
+apps/desktop/      legacy Tauri v2 shell (superseded by apps/windows)
 apple/             Swift package: MeshlinkKit, iOS app, native Mac app, probes
 apple/mac/         SwiftUI Mac client: arrangement canvas, discovery
 docs/              protocol, pairing, ADRs
@@ -186,21 +187,28 @@ To pair, run this on the PC and scan the QR from the phone:
 Input uses `SendInput` with per-monitor DPI awareness. The app cannot inject
 into elevated windows because of UIPI. The UAC desktop is out of scope.
 
-## Desktop app
+## Windows client
 
-The Tauri app starts the target, shows the pairing QR, lists paired controllers,
-and reports Accessibility state.
+`apps/windows/` is the product Windows shell. It is a Tauri v2 app with a tray
+icon, close-to-tray, target and edge control, QR pairing, controller pairing,
+real `EnumDisplayMonitors` display plates, and the freeform arrangement canvas.
 
-```sh
-cargo build -p meshlinkd
-cd apps/desktop
-npm install
-npm run build
-cd src-tauri && cargo run
+Build the NSIS installer on the PC:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\windows\build.ps1
 ```
 
-The app looks for `target/debug/meshlinkd` in the repo, or at `MESHLINKD_BIN`.
-The pairing listener uses port 47802 so the target keeps running on 47800.
+Run from source:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\windows\dev.ps1
+```
+
+See `apps/windows/README.md` for the PC steps and the tray behavior. The app
+starts `meshlinkd.exe` as a sidecar without a console. `MESHLINKD_BIN` overrides
+the engine path. The pairing listener uses port 47802 so the target keeps
+running on 47800.
 
 ## macOS input (M2)
 
