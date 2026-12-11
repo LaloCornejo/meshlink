@@ -234,6 +234,8 @@ runs in the callback and reads a shared `Arc<Mutex<EdgeState>>`.
 | Top edge from the PC with the Mac above | Enters the Mac at its bottom edge |
 | Bottom edge from the PC with the Mac below | Enters the Mac at its top edge |
 | Drag a plate on either canvas | The other canvas shows the same position |
+| Send text or PNG clipboard | The other machine pasteboard receives it |
+| Send a file from the PC | It lands in Downloads/meshlink with a matching SHA-256 |
 | Edge controller killed | Target releases all input |
 | Secure input field on Mac | Lease releases, no capture |
 | Sleep and wake | Controllers reconnect |
