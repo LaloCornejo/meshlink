@@ -44,9 +44,8 @@ final class RemoteInputModel: ObservableObject {
     private var lease: UInt64 = 0
     private var ownsLease = false
     private var lastGrant = Date()
-    private var inbox: AsyncStream<String>!
-    private var inboxIterator: AsyncStream<String>.Iterator!
-    private var inboxContinuation: AsyncStream<String>.Continuation!
+    private var pending: [String] = []
+    private var waiters: [CheckedContinuation<String?, Never>] = []
 
     init(remote: RemoteSession) {
         self.peer = remote.peer
@@ -54,10 +53,6 @@ final class RemoteInputModel: ObservableObject {
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
         self.udp.start()
         self.feedback.prepare()
-        let (stream, continuation) = AsyncStream<String>.makeStream()
-        inbox = stream
-        inboxIterator = stream.makeIterator()
-        inboxContinuation = continuation
         startKeepalive()
         startLease()
     }
@@ -76,8 +71,11 @@ final class RemoteInputModel: ObservableObject {
             }
         }
         ownsLease = false
-        inboxContinuation?.finish()
-        inboxContinuation = nil
+        for waiter in waiters {
+            waiter.resume(returning: nil)
+        }
+        waiters.removeAll()
+        pending.removeAll()
         udp.stop()
     }
 
@@ -112,7 +110,7 @@ final class RemoteInputModel: ObservableObject {
                         self.lostLease()
                         self.notice = "The pointer returned to the computer."
                     default:
-                        self.inboxContinuation.yield(text)
+                        self.push(text)
                     }
                 } catch {
                     self.connectionLost()
@@ -294,8 +292,25 @@ final class RemoteInputModel: ObservableObject {
         try await control.send(try WireCodec.encode(value))
     }
 
+    private func push(_ text: String) {
+        if waiters.isEmpty {
+            pending.append(text)
+        } else {
+            waiters.removeFirst().resume(returning: text)
+        }
+    }
+
+    private func nextIncoming() async -> String? {
+        if !pending.isEmpty {
+            return pending.removeFirst()
+        }
+        return await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
     private func receive<T: Decodable>(_ type: T.Type) async throws -> T {
-        guard let text = await inboxIterator.next() else {
+        guard let text = await nextIncoming() else {
             throw PairingError.badLink
         }
         return try WireCodec.decode(type, from: text)

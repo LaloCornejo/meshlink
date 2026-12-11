@@ -262,7 +262,10 @@ final class AppModel: ObservableObject {
     }
 
     func startEdge(for plate: Plate) {
-        guard !remotePaused else { return }
+        guard !remotePaused else {
+            edgeNotice = "The paired computer has the pointer. Press Control-Option-H to reclaim it."
+            return
+        }
         guard let record = target(for: plate), let identity else { return }
         edgeSuppressed = false
         guard let side = edgeSide(for: plate) else {
@@ -335,6 +338,7 @@ final class AppModel: ObservableObject {
     private func targetLeaseChanged(_ active: Bool) {
         if active {
             remotePaused = true
+            edgeNotice = "The paired computer has the pointer. Press Control-Option-H to reclaim it."
             if edgeClient != nil {
                 edgeClient?.stop()
                 edgeClient = nil
@@ -346,6 +350,9 @@ final class AppModel: ObservableObject {
             }
         } else {
             remotePaused = false
+            if edgeNotice?.hasPrefix("The paired computer has the pointer") == true {
+                edgeNotice = nil
+            }
             autoStartEdgeIfNeeded()
         }
     }
