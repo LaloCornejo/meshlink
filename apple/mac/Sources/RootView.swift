@@ -21,8 +21,15 @@ struct RootView: View {
                         .fill(Theme.hairline)
                         .frame(width: 1)
 
-                    CanvasPane()
+                    if model.screenOpen {
+                        RemoteScreenCanvas(image: model.screenFrame) {
+                            model.closeScreen()
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        CanvasPane()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
 
                     if showInspector {
                         Rectangle()
@@ -61,61 +68,48 @@ struct RootView: View {
                 }
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if model.screenOpen {
-                RemoteScreenPanel(image: model.screenFrame) {
-                    model.closeScreen()
-                }
-                .padding(24)
-            }
-        }
     }
 }
 
-struct RemoteScreenPanel: View {
+struct RemoteScreenCanvas: View {
     let image: NSImage?
     let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                MicroLabel("Remote screen")
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.muted)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+        ZStack(alignment: .topTrailing) {
+            Color.black
 
             if let image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 640, height: 360)
-                    .background(Color.black)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text("Start edge control and take the pointer to see the PC screen.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
-                    .frame(width: 640, height: 360)
-                    .background(Color.black)
+                    .frame(maxWidth: 360)
             }
+
+            Button(action: onClose) {
+                HStack(spacing: 5) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("Close")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .padding(18)
         }
-        .frame(width: 640)
-        .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Theme.hairline, lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
+        .background(Theme.ink)
     }
 }
 

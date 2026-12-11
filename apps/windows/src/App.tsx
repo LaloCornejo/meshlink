@@ -8,7 +8,7 @@ import { CanvasPane } from "./components/Canvas";
 import { Inspector } from "./components/Inspector";
 import { BrandMark } from "./components/BrandMark";
 import { PairingDialog } from "./components/PairingDialog";
-import { ScreenView } from "./components/ScreenView";
+import { ScreenStage } from "./components/ScreenStage";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
@@ -189,15 +189,19 @@ export function App() {
           status={status}
         />
         <div className="body-divider" />
-        <CanvasPane
-          onArrange={arrange}
-          onMove={move}
-          onPair={() => setPairingOpen(true)}
-          onSelect={setSelectedId}
-          plates={plates}
-          selectedId={selectedId}
-          status={status}
-        />
+        {screenOpen ? (
+          <ScreenStage frame={screenFrame} onClose={closeScreen} />
+        ) : (
+          <CanvasPane
+            onArrange={arrange}
+            onMove={move}
+            onPair={() => setPairingOpen(true)}
+            onSelect={setSelectedId}
+            plates={plates}
+            selectedId={selectedId}
+            status={status}
+          />
+        )}
         <div className="body-divider body-divider--inspector" />
         <Inspector
           onOpenScreen={openScreen}
@@ -223,7 +227,6 @@ export function App() {
 
       <StatusBar onActivity={() => setActivityOpen(true)} status={status} />
 
-      {screenOpen && <ScreenView frame={screenFrame} onClose={closeScreen} />}
 
       {notice && (
         <div className="notice" role="alert">
