@@ -49,13 +49,17 @@ enum EdgeCommand {
     clippy::too_many_lines,
     reason = "the capture and forwarding state machine is easier to audit in one place"
 )]
-pub async fn run(side_name: &str) -> Result<()> {
-    let side = match side_name {
-        "left" => EdgeSide::Left,
-        "right" => EdgeSide::Right,
-        "top" => EdgeSide::Top,
-        "bottom" => EdgeSide::Bottom,
-        other => bail!("edge must be left, right, top, or bottom, got {other}"),
+pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
+    let side = if boundary.is_some() {
+        EdgeSide::Right
+    } else {
+        match side_name {
+            "left" => EdgeSide::Left,
+            "right" => EdgeSide::Right,
+            "top" => EdgeSide::Top,
+            "bottom" => EdgeSide::Bottom,
+            other => bail!("edge must be left, right, top, or bottom, got {other}"),
+        }
     };
 
     let (mut control, target, keys) = connect().await?;
@@ -116,16 +120,21 @@ pub async fn run(side_name: &str) -> Result<()> {
     let height = f64::from(display.height.max(1));
 
     let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-    meshlink_input::start_edge_capture(side, width, height, sender)?;
-    println!(
-        "edge capture active; cross the {} edge",
-        match side {
-            EdgeSide::Left => "left",
-            EdgeSide::Right => "right",
-            EdgeSide::Top => "top",
-            EdgeSide::Bottom => "bottom",
-        }
-    );
+    if let Some(boundary) = boundary {
+        meshlink_input::start_boundary_capture(boundary, sender)?;
+        println!("edge capture active; inner monitor boundary at {boundary}");
+    } else {
+        meshlink_input::start_edge_capture(side, width, height, sender)?;
+        println!(
+            "edge capture active; cross the {} edge",
+            match side {
+                EdgeSide::Left => "left",
+                EdgeSide::Right => "right",
+                EdgeSide::Top => "top",
+                EdgeSide::Bottom => "bottom",
+            }
+        );
+    }
 
     // The desktop shell sends commands on stdin. "stop" releases held keys
     // and buttons before exit; the clipboard commands use the same session.
@@ -176,8 +185,8 @@ pub async fn run(side_name: &str) -> Result<()> {
             event = receiver.recv() => {
                 let Some(event) = event else { break };
                 match event {
-                    EdgeEvent::Enter { y: enter_y } => {
-                        x = if side == EdgeSide::Right { 0 } else { 65_535 };
+                    EdgeEvent::Enter { x: enter_x, y: enter_y } => {
+                        x = normalized(enter_x);
                         y = normalized(enter_y);
                         lease_id = u64::from(now_ms());
                         pending_enter = Some((x, y));

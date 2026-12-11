@@ -26,8 +26,9 @@ pub use windows::{
 /// One captured input event for the edge controller.
 #[derive(Debug, Clone, Copy)]
 pub enum EdgeEvent {
-    /// The pointer crossed into the neighbor; y is normalized.
+    /// The pointer crossed into the neighbor; x and y are normalized.
     Enter {
+        x: f64,
         y: f64,
     },
     /// Pointer position on the neighbor, normalized.
@@ -63,11 +64,11 @@ pub enum EdgeSide {
 }
 
 #[cfg(target_os = "macos")]
-pub use macos::start_edge_capture;
+pub use macos::{start_boundary_capture, start_edge_capture};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub use stub::start_edge_capture;
 #[cfg(target_os = "windows")]
-pub use windows::start_edge_capture;
+pub use windows::{start_boundary_capture, start_edge_capture};
 
 /// Injection backends this build can use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +151,16 @@ mod stub {
     }
 
     pub fn open_accessibility_settings() {}
+
+    pub fn start_boundary_capture(
+        _boundary: i32,
+        _sender: tokio::sync::mpsc::UnboundedSender<crate::EdgeEvent>,
+    ) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "boundary capture needs Windows",
+        ))
+    }
 
     pub fn start_edge_capture(
         _side: crate::EdgeSide,

@@ -510,7 +510,7 @@ pub fn cancel_pairing(app: &AppHandle) {
     let _ = app.emit("state-changed", ());
 }
 
-pub fn start_edge(app: &AppHandle, side: &str) -> Result<(), String> {
+pub fn start_edge(app: &AppHandle, side: &str, at_x: Option<i32>) -> Result<(), String> {
     if !matches!(side, "left" | "right" | "top" | "bottom") {
         return Err("Edge must be left, right, top, or bottom.".to_owned());
     }
@@ -523,12 +523,19 @@ pub fn start_edge(app: &AppHandle, side: &str) -> Result<(), String> {
     if let Ok(mut last_side) = state.last_edge_side.lock() {
         *last_side = side.to_owned();
     }
+    if let Ok(mut last_at_x) = state.last_edge_at_x.lock() {
+        *last_at_x = at_x;
+    }
     if child_alive(&state.edge) {
         stop_edge(app);
         state.edge_should_run.store(true, Ordering::SeqCst);
     }
     let generation = next_generation(&state.edge_generation);
-    let args = vec!["edge".to_owned(), "--edge".to_owned(), side.to_owned()];
+    let mut args = vec!["edge".to_owned(), "--edge".to_owned(), side.to_owned()];
+    if let Some(at_x) = at_x {
+        args.push("--at-x".to_owned());
+        args.push(at_x.to_string());
+    }
     let mut child = spawn(app, &args, StdinMode::Pipe)?;
     attach(app, &mut child, Source::Edge, generation);
     if let Ok(mut slot) = state.edge.lock() {
@@ -633,7 +640,8 @@ pub fn cleanup(app: &AppHandle) {
         .lock()
         .map(|value| value.clone())
         .unwrap_or_else(|_| "right".to_owned());
-    if let Err(error) = start_edge(app, &side) {
+    let at_x = state.last_edge_at_x.lock().ok().and_then(|value| *value);
+    if let Err(error) = start_edge(app, &side, at_x) {
         state.log("app", &format!("Edge reconnect failed: {error}"));
         return;
     }

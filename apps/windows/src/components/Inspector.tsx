@@ -222,13 +222,13 @@ export function Inspector({
               type="button"
             >
               <Play aria-hidden="true" size={10} strokeWidth={2} />
-              Start on the {effectiveSide} edge
+              Start on the {placement.between ? "inner" : effectiveSide} edge
             </button>
           )}
 
           <p className="inspector-note">
             {placement.between
-              ? "This screen sits between the PC displays. Windows captures the outer desktop edge, so choose the side that faces the Mac."
+              ? "This screen sits between the PC displays. Start on the inner edge; the PC cursor will enter the Mac at the monitor boundary."
               : effectiveSide === "left"
                 ? "Move left off the PC to reach the Mac. Move right to return."
                 : effectiveSide === "right"

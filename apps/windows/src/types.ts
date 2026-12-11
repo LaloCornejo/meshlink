@@ -132,4 +132,5 @@ export interface Box {
 export interface EdgePlacement {
   side: EdgeSide;
   between: boolean;
+  boundaryX: number | null;
 }

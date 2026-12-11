@@ -129,8 +129,8 @@ pub fn cancel_pairing(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn start_edge(app: AppHandle, side: String) -> Result<(), String> {
-    engine::start_edge(&app, &side)
+pub fn start_edge(app: AppHandle, side: String, at_x: Option<i32>) -> Result<(), String> {
+    engine::start_edge(&app, &side, at_x)
 }
 
 #[tauri::command]

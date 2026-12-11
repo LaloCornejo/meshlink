@@ -227,6 +227,7 @@ pub struct AppState {
     pub tray_signature: Mutex<String>,
     pub edge_should_run: AtomicBool,
     pub last_edge_side: Mutex<String>,
+    pub last_edge_at_x: Mutex<Option<i32>>,
     pub pending_file: Mutex<Option<String>>,
     pub edge_retry_at: Mutex<Option<Instant>>,
 }
@@ -253,6 +254,7 @@ impl AppState {
             tray_signature: Mutex::new(String::new()),
             edge_should_run: AtomicBool::new(false),
             last_edge_side: Mutex::new("right".to_owned()),
+            last_edge_at_x: Mutex::new(None),
             pending_file: Mutex::new(None),
             edge_retry_at: Mutex::new(None),
         }

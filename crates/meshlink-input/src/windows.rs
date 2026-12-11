@@ -409,8 +409,8 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_MENU,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetCursorInfo, GetMessageW, PostThreadMessageW, SetCursorPos,
-    SetWindowsHookExW, ShowCursor, TranslateMessage, UnhookWindowsHookEx, CURSORINFO,
+    CallNextHookEx, DispatchMessageW, GetCursorInfo, GetCursorPos, GetMessageW, PostThreadMessageW,
+    SetCursorPos, SetWindowsHookExW, ShowCursor, TranslateMessage, UnhookWindowsHookEx, CURSORINFO,
     CURSOR_SHOWING, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP,
     WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
@@ -437,6 +437,9 @@ pub fn cancel_edge_capture() {
 
 struct EdgeRuntime {
     side: EdgeSide,
+    boundary: Option<i32>,
+    last_x: i32,
+    entered_from_left: bool,
     origin_x: i32,
     origin_y: i32,
     width: f64,
@@ -454,6 +457,8 @@ struct EdgeRuntime {
 impl EdgeRuntime {
     fn new(
         side: EdgeSide,
+        boundary: Option<i32>,
+        last_x: i32,
         origin_x: i32,
         origin_y: i32,
         width: f64,
@@ -463,6 +468,9 @@ impl EdgeRuntime {
     ) -> Self {
         Self {
             side,
+            boundary,
+            last_x,
+            entered_from_left: false,
             origin_x,
             origin_y,
             width,
@@ -509,6 +517,29 @@ impl EdgeRuntime {
         let y = f64::from(info.pt.y);
 
         if !self.remote {
+            let previous_x = self.last_x;
+            self.last_x = info.pt.x;
+            if let Some(boundary) = self.boundary {
+                let edge = f64::from(boundary);
+                let entering_left = x >= edge - 1.0 && f64::from(previous_x) < edge;
+                let entering_right = x <= edge + 1.0 && f64::from(previous_x) > edge;
+                if !entering_left && !entering_right {
+                    return false;
+                }
+                self.remote = true;
+                self.entered = false;
+                self.entered_from_left = entering_left;
+                self.vx = if entering_left { 0.0 } else { 1.0 };
+                self.vy = ((y - f64::from(self.origin_y)) / self.height).clamp(0.0, 1.0);
+                let _ = self.sender.send(EdgeEvent::Enter {
+                    x: self.vx,
+                    y: self.vy,
+                });
+                self.ensure_hidden();
+                self.warp_center();
+                return true;
+            }
+
             let at_edge = match self.side {
                 EdgeSide::Left => x <= f64::from(self.origin_x) + 1.0,
                 EdgeSide::Right => x >= f64::from(self.origin_x) + self.width - 2.0,
@@ -535,7 +566,10 @@ impl EdgeRuntime {
                     ((y - f64::from(self.origin_y)) / self.height).clamp(0.0, 1.0)
                 }
             };
-            let _ = self.sender.send(EdgeEvent::Enter { y: self.vy });
+            let _ = self.sender.send(EdgeEvent::Enter {
+                x: self.vx,
+                y: self.vy,
+            });
             self.ensure_hidden();
             self.warp_center();
             return true;
@@ -547,6 +581,43 @@ impl EdgeRuntime {
         let next_x = self.vx + dx / self.width;
         let next_y_raw = self.vy + dy / self.height;
         let next_y = next_y_raw.clamp(0.0, 1.0);
+
+        if let Some(boundary) = self.boundary {
+            let from_left = self.entered_from_left;
+            let inside = if from_left {
+                next_x > 0.03
+            } else {
+                next_x < 0.97
+            };
+            if inside {
+                self.entered = true;
+            }
+            let should_exit = if from_left {
+                next_x <= 0.0
+            } else {
+                next_x >= 1.0
+            };
+            if self.entered && should_exit {
+                self.remote = false;
+                self.show_cursor();
+                let local_x = boundary + if from_left { -2 } else { 2 };
+                let local_y = self.origin_y + (self.vy * self.height) as i32;
+                unsafe {
+                    let _ = SetCursorPos(local_x, local_y);
+                }
+                self.warp_guard = true;
+                let _ = self.sender.send(EdgeEvent::Exit);
+                return true;
+            }
+            self.vx = next_x.clamp(0.0, 1.0);
+            self.vy = next_y;
+            let _ = self.sender.send(EdgeEvent::Move {
+                x: self.vx,
+                y: self.vy,
+            });
+            self.warp_center();
+            return true;
+        }
 
         let inside = match self.side {
             EdgeSide::Left => next_x < 0.97,
@@ -793,6 +864,23 @@ pub fn start_edge_capture(
     _height: f64,
     sender: UnboundedSender<EdgeEvent>,
 ) -> std::io::Result<()> {
+    start_capture(side, None, sender)
+}
+
+/// Enter the neighbor when the local pointer crosses an internal monitor
+/// boundary. The boundary is in virtual-desktop pixels.
+pub fn start_boundary_capture(
+    boundary: i32,
+    sender: UnboundedSender<EdgeEvent>,
+) -> std::io::Result<()> {
+    start_capture(EdgeSide::Right, Some(boundary), sender)
+}
+
+fn start_capture(
+    side: EdgeSide,
+    boundary: Option<i32>,
+    sender: UnboundedSender<EdgeEvent>,
+) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("meshlink-edge-hooks".to_owned())
         .spawn(move || {
@@ -804,9 +892,21 @@ pub fn start_edge_capture(
                 x: unsafe { GetSystemMetrics(SM_CXSCREEN) } / 2,
                 y: unsafe { GetSystemMetrics(SM_CYSCREEN) } / 2,
             };
+            let mut last_point = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut last_point);
+            }
             EDGE.with(|cell| {
                 *cell.borrow_mut() = Some(EdgeRuntime::new(
-                    side, origin_x, origin_y, width, height, center, sender,
+                    side,
+                    boundary,
+                    last_point.x,
+                    origin_x,
+                    origin_y,
+                    width,
+                    height,
+                    center,
+                    sender,
                 ));
             });
 

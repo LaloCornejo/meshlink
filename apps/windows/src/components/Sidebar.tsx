@@ -13,6 +13,7 @@ interface SidebarProps {
   status: Status;
   plates: Plate[];
   effectiveSide: EdgeSide;
+  between: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPair: () => void;
@@ -54,6 +55,7 @@ export function Sidebar({
   status,
   plates,
   effectiveSide,
+  between,
   selectedId,
   onSelect,
   onPair,
@@ -185,7 +187,7 @@ export function Sidebar({
               onClick={() => onStartEdge(effectiveSide)}
               type="button"
             >
-              Start on the {effectiveSide} edge
+              Start on the {between ? "inner" : effectiveSide} edge
             </button>
           )}
         </section>

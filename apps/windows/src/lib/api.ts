@@ -16,7 +16,8 @@ export const api = {
   pairWithLink: (link: string) => invoke<void>("pair_with_link", { link }),
   confirmPairing: () => invoke<void>("confirm_pairing"),
   cancelPairing: () => invoke<void>("cancel_pairing"),
-  startEdge: (side: EdgeSide) => invoke<void>("start_edge", { side }),
+  startEdge: (side: EdgeSide, atX?: number | null) =>
+    invoke<void>("start_edge", { side, atX: atX ?? null }),
   stopEdge: () => invoke<void>("stop_edge"),
   sendClipboard: () => invoke<void>("send_clipboard"),
   fetchClipboard: () => invoke<void>("fetch_clipboard"),

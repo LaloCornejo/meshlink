@@ -490,7 +490,21 @@ fn keycode_of(event: &core_graphics::event::CGEvent) -> u16 {
 /// neighbor and suppresses it locally.
 ///
 /// `Ctrl+Option+Esc` releases everything and stays local.
-#[allow(clippy::too_many_lines, clippy::if_not_else)]
+pub fn start_boundary_capture(
+    _boundary: i32,
+    _sender: UnboundedSender<EdgeEvent>,
+) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "boundary capture needs Windows",
+    ))
+}
+
+#[allow(
+    clippy::too_many_lines,
+    clippy::if_not_else,
+    reason = "the CoreGraphics tap state machine is easier to audit in one place"
+)]
 pub fn start_edge_capture(
     side: EdgeSide,
     width: f64,
@@ -560,7 +574,10 @@ pub fn start_edge_capture(
                                     };
                                     vx.set(start_x);
                                     vy.set(start_y);
-                                    let _ = sender.send(EdgeEvent::Enter { y: vy.get() });
+                                    let _ = sender.send(EdgeEvent::Enter {
+                                        x: vx.get(),
+                                        y: vy.get(),
+                                    });
                                     return CallbackResult::Drop;
                                 }
                                 CallbackResult::Keep

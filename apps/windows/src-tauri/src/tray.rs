@@ -149,7 +149,8 @@ fn on_menu(app: &AppHandle, id: &str) {
                     engine::stop_edge(&app);
                 } else {
                     let side = state::load_layout().resolved_side;
-                    if let Err(error) = engine::start_edge(&app, &side) {
+                    let at_x = state.last_edge_at_x.lock().ok().and_then(|value| *value);
+                    if let Err(error) = engine::start_edge(&app, &side, at_x) {
                         state.log("app", &error);
                     }
                 }

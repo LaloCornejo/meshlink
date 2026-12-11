@@ -144,26 +144,43 @@ export function reconcileLayout(
   };
 }
 
-export function computeEdge(plates: Plate[]): EdgePlacement {
+export function computeEdge(
+  plates: Plate[],
+  monitors: MonitorView[],
+): EdgePlacement {
   const mac = plates.find((plate) => plate.kind === "mac");
-  const monitors = plates.filter((plate) => plate.kind === "monitor");
-  if (!mac || monitors.length === 0) {
-    return { side: "right", between: false };
+  const monitorPlates = plates
+    .filter((plate) => plate.kind === "monitor")
+    .sort((left, right) => left.x - right.x);
+  if (!mac || monitorPlates.length === 0) {
+    return { side: "right", between: false, boundaryX: null };
   }
-  const minX = Math.min(...monitors.map((plate) => plate.x));
-  const maxX = Math.max(...monitors.map((plate) => plate.x + plate.width));
-  const minY = Math.min(...monitors.map((plate) => plate.y));
-  const maxY = Math.max(...monitors.map((plate) => plate.y + plate.height));
+  const minX = Math.min(...monitorPlates.map((plate) => plate.x));
+  const maxX = Math.max(...monitorPlates.map((plate) => plate.x + plate.width));
+  const minY = Math.min(...monitorPlates.map((plate) => plate.y));
+  const maxY = Math.max(...monitorPlates.map((plate) => plate.y + plate.height));
   const center = mac.x + mac.width / 2;
   const centerY = mac.y + mac.height / 2;
 
-  if (center <= minX) return { side: "left", between: false };
-  if (center >= maxX) return { side: "right", between: false };
-  if (centerY <= minY) return { side: "top", between: false };
-  if (centerY >= maxY) return { side: "bottom", between: false };
+  if (center <= minX) return { side: "left", between: false, boundaryX: null };
+  if (center >= maxX) return { side: "right", between: false, boundaryX: null };
+  if (centerY <= minY) return { side: "top", between: false, boundaryX: null };
+  if (centerY >= maxY) return { side: "bottom", between: false, boundaryX: null };
+
+  let boundaryX: number | null = null;
+  for (let index = 0; index < monitorPlates.length - 1; index += 1) {
+    const left = monitorPlates[index];
+    const right = monitorPlates[index + 1];
+    if (center >= left.x && center <= right.x + right.width) {
+      const real = monitors.find((monitor) => `screen:${monitor.id}` === left.id);
+      if (real) boundaryX = real.x + real.width;
+      break;
+    }
+  }
   return {
     side: center < (minX + maxX) / 2 ? "left" : "right",
     between: true,
+    boundaryX,
   };
 }
 

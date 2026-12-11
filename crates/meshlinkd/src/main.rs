@@ -43,9 +43,13 @@ enum Command {
     Doctor,
     /// Forward local input to a paired neighbor at a screen edge.
     Edge {
-        /// Local edge that leads to the neighbor: left or right.
+        /// Local edge that leads to the neighbor: left, right, top, bottom,
+        /// or boundary when --at-x is set.
         #[arg(long, default_value = "right")]
         edge: String,
+        /// Internal monitor boundary in virtual-desktop pixels.
+        #[arg(long)]
+        at_x: Option<i32>,
     },
     /// Pair with another daemon using its meshlink:// link.
     PairClient {
@@ -143,7 +147,7 @@ async fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Edge { edge } => edge::run(&edge).await,
+        Command::Edge { edge, at_x } => edge::run(&edge, at_x).await,
         Command::PairClient { link, name, yes } => pair_client::run(&link, &name, yes).await,
         Command::Pair {
             name,

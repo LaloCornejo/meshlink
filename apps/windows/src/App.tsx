@@ -41,7 +41,10 @@ export function App() {
     [status, layout],
   );
   const bridges = useMemo(() => computeBridges(plates), [plates]);
-  const placement = useMemo(() => computeEdge(plates), [plates]);
+  const placement = useMemo(
+    () => computeEdge(plates, status?.monitors ?? []),
+    [plates, status?.monitors],
+  );
   const effectiveSide: EdgeSide =
     layout && layout.edgeOverride !== "auto" ? layout.edgeOverride : placement.side;
   const selected = plates.find((plate) => plate.id === selectedId) ?? null;
@@ -177,10 +180,13 @@ export function App() {
 
       <div className="app-body">
         <Sidebar
+          between={placement.between}
           effectiveSide={effectiveSide}
           onPair={() => setPairingOpen(true)}
           onSelect={setSelectedId}
-          onStartEdge={(side) => void act(() => api.startEdge(side))}
+          onStartEdge={(side) =>
+            void act(() => api.startEdge(side, placement.boundaryX))
+          }
           onStartTarget={() => void act(api.startTarget)}
           onStopEdge={() => void act(api.stopEdge)}
           onStopTarget={() => void act(api.stopTarget)}
@@ -209,7 +215,9 @@ export function App() {
           effectiveSide={effectiveSide}
           layout={layout}
           onSetEdgeOverride={setEdgeOverride}
-          onStartEdge={(side) => void act(() => api.startEdge(side))}
+          onStartEdge={(side) =>
+            void act(() => api.startEdge(side, placement.boundaryX))
+          }
           onStopEdge={() => void act(api.stopEdge)}
           onSendClipboard={() => void act(api.sendClipboard)}
           onFetchClipboard={() => void act(api.fetchClipboard)}
