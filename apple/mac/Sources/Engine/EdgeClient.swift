@@ -131,6 +131,10 @@ final class EdgeClient {
     private var controlTask: Task<Void, Never>?
     private var renewalTask: Task<Void, Never>?
     private var layoutTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var retryCount = 0
+    private var stopped = false
+    private var pendingFile: URL?
     private var fileAccepts: [UInt64: CheckedContinuation<UInt64, Never>] = [:]
     private var fileDones: [UInt64: CheckedContinuation<Void, Never>] = [:]
     private var pendingAccepts: [UInt64: UInt64] = [:]
@@ -145,6 +149,7 @@ final class EdgeClient {
 
     func start() {
         guard state != .connecting, state != .live else { return }
+        stopped = false
         setState(.connecting)
         Task {
             await connect()
@@ -152,6 +157,10 @@ final class EdgeClient {
     }
 
     func stop() {
+        stopped = true
+        retryTask?.cancel()
+        retryTask = nil
+        pendingFile = nil
         if ownsLease, let sealed {
             let ending = lease
             Task {
@@ -310,8 +319,10 @@ final class EdgeClient {
             installCapture()
             NSLog("meshlink edge capture started")
 
+            retryCount = 0
             setState(.live)
             edgeLog.info("edge live with \(self.target.name, privacy: .public)")
+            retryPendingFile()
         } catch {
             edgeLog.error("edge failed: \(error.localizedDescription, privacy: .public)")
             fail(error.localizedDescription)
@@ -519,9 +530,16 @@ final class EdgeClient {
             onFile?("Start edge control first.")
             return
         }
+        pendingFile = url
         Task {
             await performSend(url, sealed)
         }
+    }
+
+    private func retryPendingFile() {
+        guard let pendingFile else { return }
+        self.pendingFile = nil
+        sendFile(pendingFile)
     }
 
     private func performSend(_ url: URL, _ sealed: ClientSealedChannel) async {
@@ -565,6 +583,7 @@ final class EdgeClient {
                 try Wire.encode(OutFileDone(transferID: transferID, sha256: digest))
             )
             await waitDone(transferID)
+            pendingFile = nil
             onFile?("File sent and checksum verified.")
         } catch {
             onFile?("File send failed: \(error.localizedDescription)")
@@ -715,6 +734,18 @@ final class EdgeClient {
         control = nil
         sealed = nil
         setState(.failed(message))
+        let permanent = message.localizedCaseInsensitiveContains("accessibility")
+            || message.localizedCaseInsensitiveContains("not paired")
+            || message.localizedCaseInsensitiveContains("identity")
+        if !stopped, !permanent, retryCount < 3 {
+            retryCount += 1
+            retryTask?.cancel()
+            retryTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, let self, !self.stopped else { return }
+                self.start()
+            }
+        }
     }
 
     private func setState(_ state: State) {
