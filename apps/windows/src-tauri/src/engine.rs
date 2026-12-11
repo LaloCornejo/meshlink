@@ -122,6 +122,11 @@ fn handle_line(app: &AppHandle, source: Source, generation: u64, text: &str) {
     if generation != generation_for(&state, source) {
         return;
     }
+    if source == Source::Edge && text.starts_with("file sent:") {
+        if let Ok(mut pending) = state.pending_file.lock() {
+            *pending = None;
+        }
+    }
     state.log(source.label(), text);
 
     let Some(event) = parse::classify(source, text) else {
@@ -490,16 +495,21 @@ pub fn cancel_pairing(app: &AppHandle) {
 }
 
 pub fn start_edge(app: &AppHandle, side: &str) -> Result<(), String> {
-    if !matches!(side, "left" | "right") {
-        return Err("Edge must be left or right.".to_owned());
+    if !matches!(side, "left" | "right" | "top" | "bottom") {
+        return Err("Edge must be left, right, top, or bottom.".to_owned());
     }
     if state::load_target().is_none() {
         return Err("Pair with the Mac first. The PC needs a stored Mac target.".to_owned());
     }
 
     let state = app.state::<AppState>();
+    state.edge_should_run.store(true, Ordering::SeqCst);
+    if let Ok(mut last_side) = state.last_edge_side.lock() {
+        *last_side = side.to_owned();
+    }
     if child_alive(&state.edge) {
         stop_edge(app);
+        state.edge_should_run.store(true, Ordering::SeqCst);
     }
     let generation = next_generation(&state.edge_generation);
     let args = vec!["edge".to_owned(), "--edge".to_owned(), side.to_owned()];
@@ -539,6 +549,10 @@ pub fn edge_command(app: &AppHandle, command: &str) -> Result<(), String> {
 
 pub fn stop_edge(app: &AppHandle) {
     let state = app.state::<AppState>();
+    state.edge_should_run.store(false, Ordering::SeqCst);
+    if let Ok(mut pending) = state.pending_file.lock() {
+        *pending = None;
+    }
     next_generation(&state.edge_generation);
     let child = state.edge.lock().ok().and_then(|mut guard| guard.take());
     if let Some(mut child) = child {
@@ -554,6 +568,7 @@ pub fn stop_edge(app: &AppHandle) {
 pub fn shutdown(app: &AppHandle) {
     let state = app.state::<AppState>();
     state.quitting.store(true, Ordering::SeqCst);
+    state.edge_should_run.store(false, Ordering::SeqCst);
     next_generation(&state.target_generation);
     next_generation(&state.pairing_generation);
     next_generation(&state.edge_generation);
@@ -581,4 +596,37 @@ pub fn auto_start(app: &AppHandle) {
 pub fn cleanup(app: &AppHandle) {
     let state = app.state::<AppState>();
     refresh_process_state(&state);
+    if state.quitting.load(Ordering::SeqCst) || !state.edge_should_run.load(Ordering::SeqCst) {
+        return;
+    }
+    if child_alive(&state.edge) {
+        return;
+    }
+    let now = Instant::now();
+    {
+        let Ok(mut retry_at) = state.edge_retry_at.lock() else {
+            return;
+        };
+        if retry_at.is_some_and(|last| now.duration_since(last) < Duration::from_secs(3)) {
+            return;
+        }
+        *retry_at = Some(now);
+    }
+    let side = state
+        .last_edge_side
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_else(|_| "right".to_owned());
+    if let Err(error) = start_edge(app, &side) {
+        state.log("app", &format!("Edge reconnect failed: {error}"));
+        return;
+    }
+    state.edge_should_run.store(true, Ordering::SeqCst);
+    state.log("app", "Edge control reconnecting.");
+    if let Ok(pending) = state.pending_file.lock() {
+        if let Some(path) = pending.as_ref() {
+            let _ = edge_command(app, &format!("file-send {path}"));
+            state.log("app", "Resuming the interrupted file.");
+        }
+    };
 }

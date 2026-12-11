@@ -225,6 +225,10 @@ pub struct AppState {
     pub edge_generation: std::sync::atomic::AtomicU64,
     pub quitting: AtomicBool,
     pub tray_signature: Mutex<String>,
+    pub edge_should_run: AtomicBool,
+    pub last_edge_side: Mutex<String>,
+    pub pending_file: Mutex<Option<String>>,
+    pub edge_retry_at: Mutex<Option<Instant>>,
 }
 
 impl AppState {
@@ -247,6 +251,10 @@ impl AppState {
             edge_generation: std::sync::atomic::AtomicU64::new(0),
             quitting: AtomicBool::new(false),
             tray_signature: Mutex::new(String::new()),
+            edge_should_run: AtomicBool::new(false),
+            last_edge_side: Mutex::new("right".to_owned()),
+            pending_file: Mutex::new(None),
+            edge_retry_at: Mutex::new(None),
         }
     }
 

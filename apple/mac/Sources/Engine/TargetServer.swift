@@ -71,6 +71,7 @@ actor ServerSealedChannel {
 private struct FileTransfer {
     let handle: FileHandle
     let url: URL
+    let partURL: URL
     let name: String
     let expected: String
     var written: UInt64
@@ -410,9 +411,25 @@ final class TargetSession: @unchecked Sendable {
     private func acceptFile(_ offer: InFileOffer, _ channel: ServerSealedChannel) async throws {
         let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("meshlink", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let parts = directory.appendingPathComponent(".parts", isDirectory: true)
+        try FileManager.default.createDirectory(at: parts, withIntermediateDirectories: true)
 
         let safeName = URL(fileURLWithPath: offer.name).lastPathComponent
+        let partURL = parts.appendingPathComponent("\(offer.sha256).part")
+        var offset = UInt64(
+            (try? FileManager.default.attributesOfItem(atPath: partURL.path)[.size] as? NSNumber)?
+                .uint64Value ?? 0
+        )
+        if offset > offer.size {
+            try? FileManager.default.removeItem(at: partURL)
+            offset = 0
+        }
+        if !FileManager.default.fileExists(atPath: partURL.path) {
+            FileManager.default.createFile(atPath: partURL.path, contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: partURL)
+        try handle.seek(toOffset: offset)
+
         var url = directory.appendingPathComponent(safeName.isEmpty ? "file" : safeName)
         if FileManager.default.fileExists(atPath: url.path) {
             let stem = url.deletingPathExtension().lastPathComponent
@@ -422,20 +439,21 @@ final class TargetSession: @unchecked Sendable {
             )
         }
 
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: url)
         transfers[offer.transferID] = FileTransfer(
             handle: handle,
             url: url,
+            partURL: partURL,
             name: safeName,
             expected: offer.sha256,
-            written: 0
+            written: offset
         )
         try await sendSealed(
-            OutFileAccept(transferID: offer.transferID, offset: 0),
+            OutFileAccept(transferID: offer.transferID, offset: offset),
             channel
         )
-        targetLog.info("receiving \(safeName, privacy: .public), \(offer.size) bytes")
+        targetLog.info(
+            "receiving \(safeName, privacy: .public), \(offer.size) bytes at \(offset)"
+        )
     }
 
     private func writeChunk(_ chunk: InFileChunk) throws {
@@ -456,22 +474,33 @@ final class TargetSession: @unchecked Sendable {
         guard let transfer = transfers.removeValue(forKey: done.transferID) else { return }
         try transfer.handle.close()
 
-        let digest = try SHA256.hash(data: Data(contentsOf: transfer.url))
+        let digest = try SHA256.hash(data: Data(contentsOf: transfer.partURL))
             .map { String(format: "%02x", $0) }
             .joined()
         guard digest == done.sha256 else {
-            try? FileManager.default.removeItem(at: transfer.url)
+            try? FileManager.default.removeItem(at: transfer.partURL)
             try await sendSealed(
                 OutError(code: "file", message: "checksum mismatch"),
                 channel
             )
             return
         }
+
+        var finalURL = transfer.url
+        if FileManager.default.fileExists(atPath: finalURL.path) {
+            let stem = finalURL.deletingPathExtension().lastPathComponent
+            let ext = finalURL.pathExtension
+            let suffix = Int(Date().timeIntervalSince1970)
+            finalURL = finalURL.deletingLastPathComponent().appendingPathComponent(
+                ext.isEmpty ? "\(stem)-\(suffix)" : "\(stem)-\(suffix).\(ext)"
+            )
+        }
+        try FileManager.default.moveItem(at: transfer.partURL, to: finalURL)
         try await sendSealed(
             OutFileDone(transferID: done.transferID, sha256: digest),
             channel
         )
-        targetLog.info("file saved to \(transfer.url.path, privacy: .public)")
+        targetLog.info("file saved to \(finalURL.path, privacy: .public)")
     }
 
     // MARK: Frames

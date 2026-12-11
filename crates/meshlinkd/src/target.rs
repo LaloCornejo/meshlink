@@ -610,28 +610,42 @@ where
             }
             Ok(ControlMessage::FileOffer(offer)) => {
                 let directory = downloads_dir().join("meshlink");
-                std::fs::create_dir_all(&directory)?;
-                let path = directory.join(safe_name(&offer.name));
-                let file = File::create(&path)?;
+                let parts = directory.join(".parts");
+                std::fs::create_dir_all(&parts)?;
+                let part_path = parts.join(format!("{}.part", offer.sha256));
+                let mut offset = std::fs::metadata(&part_path)
+                    .map(|meta| meta.len())
+                    .unwrap_or(0);
+                if offset > offer.size {
+                    let _ = std::fs::remove_file(&part_path);
+                    offset = 0;
+                }
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(&part_path)?;
+                file.seek(SeekFrom::Start(offset))?;
+                let final_path = unique_path(directory.join(safe_name(&offer.name)));
                 transfers.insert(
                     offer.transfer_id,
                     Transfer {
                         file,
-                        hasher: Sha256::new(),
-                        path: path.clone(),
-                        received: 0,
+                        path: final_path.clone(),
+                        part_path: part_path.clone(),
+                        received: offset,
                     },
                 );
                 println!(
-                    "receiving {} ({} bytes) into {}",
+                    "receiving {} ({} bytes) into {} at {offset}",
                     offer.name,
                     offer.size,
-                    path.display()
+                    final_path.display()
                 );
                 control
                     .send(&ControlMessage::FileAccept(FileAccept {
                         transfer_id: offer.transfer_id,
-                        offset: 0,
+                        offset,
                     }))
                     .await?;
             }
@@ -645,7 +659,6 @@ where
                 }
                 let bytes = STANDARD.decode(&chunk.data).context("chunk base64")?;
                 transfer.file.write_all(&bytes)?;
-                transfer.hasher.update(&bytes);
                 transfer.received += u64::try_from(bytes.len()).unwrap_or(u64::MAX);
             }
             Ok(ControlMessage::FileDone(done)) => {
@@ -654,9 +667,11 @@ where
                 };
                 transfer.file.flush()?;
                 drop(transfer.file);
-                let digest = hex::encode(transfer.hasher.finalize());
+                let digest = hash_path(&transfer.part_path)?;
                 if digest == done.sha256 {
-                    println!("file saved: {}", transfer.path.display());
+                    let final_path = unique_path(transfer.path);
+                    std::fs::rename(&transfer.part_path, &final_path)?;
+                    println!("file saved: {}", final_path.display());
                     control
                         .send(&ControlMessage::FileDone(FileDone {
                             transfer_id: done.transfer_id,
@@ -664,7 +679,7 @@ where
                         }))
                         .await?;
                 } else {
-                    let _ = std::fs::remove_file(&transfer.path);
+                    let _ = std::fs::remove_file(&transfer.part_path);
                     control
                         .send(&ControlMessage::Error(ErrorMsg {
                             code: "file".into(),
@@ -871,9 +886,45 @@ fn now_ms_u32() -> u32 {
 
 struct Transfer {
     file: File,
-    hasher: Sha256,
     path: PathBuf,
+    part_path: PathBuf,
     received: u64,
+}
+
+fn hash_path(path: &Path) -> Result<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 65_536];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn unique_path(path: PathBuf) -> PathBuf {
+    if !path.exists() {
+        return path;
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("file");
+    let extension = path.extension().and_then(|value| value.to_str());
+    for index in 1..10_000 {
+        let name = match extension {
+            Some(extension) => format!("{stem}-{index}.{extension}"),
+            None => format!("{stem}-{index}"),
+        };
+        let candidate = path.with_file_name(name);
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    path
 }
 
 fn downloads_dir() -> PathBuf {

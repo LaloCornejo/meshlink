@@ -154,7 +154,20 @@ pub fn send_file(app: AppHandle, path: String) -> Result<(), String> {
     if path.is_empty() || path.contains('\n') || path.contains('\r') {
         return Err("Choose a file path first.".to_owned());
     }
-    engine::edge_command(&app, &format!("file-send {path}"))
+    {
+        let state = app.state::<crate::state::AppState>();
+        if let Ok(mut pending) = state.pending_file.lock() {
+            *pending = Some(path.to_owned());
+        };
+    }
+    if let Err(error) = engine::edge_command(&app, &format!("file-send {path}")) {
+        let state = app.state::<crate::state::AppState>();
+        if let Ok(mut pending) = state.pending_file.lock() {
+            *pending = None;
+        };
+        return Err(error);
+    }
+    Ok(())
 }
 
 #[tauri::command]

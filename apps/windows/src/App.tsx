@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AlertTriangle, X } from "lucide-react";
 
 import { ActivityDialog } from "./components/ActivityDialog";
@@ -29,6 +30,7 @@ export function App() {
   const [pairingOpen, setPairingOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const plates = useMemo(
     () => (status && layout ? buildPlates(status, layout) : []),
@@ -59,6 +61,35 @@ export function App() {
   useEffect(() => {
     if (error) setNotice(error);
   }, [error]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "enter" || event.payload.type === "over") {
+          setDragging(true);
+          return;
+        }
+        if (event.payload.type === "leave") {
+          setDragging(false);
+          return;
+        }
+        if (event.payload.type === "drop") {
+          setDragging(false);
+          const path = event.payload.paths[0];
+          if (!path) return;
+          api
+            .sendFile(path)
+            .then(() => refresh())
+            .catch((reason) => setNotice(String(reason)));
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => unlisten?.();
+  }, [refresh]);
 
   useEffect(() => {
     if (!notice) return;
@@ -105,6 +136,16 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {dragging && (
+        <div className="drop-overlay">
+          <div className="drop-card">
+            <p className="micro">meshlink</p>
+            <p className="drop-title">Drop a file to send to the Mac</p>
+            <p className="drop-note">Edge control must be running.</p>
+          </div>
+        </div>
+      )}
+
       <TitleBar status={status} onPair={() => setPairingOpen(true)} />
 
       <div className="app-body">
