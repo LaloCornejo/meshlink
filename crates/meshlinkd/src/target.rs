@@ -196,9 +196,9 @@ pub async fn run(name: String, port: u16) -> Result<()> {
                     *home_input.lock().expect("active input") = None;
                     home_injector.release_all();
                     crate::store::release_pointer("inbound");
+                    meshlink_input::warp_cursor_home();
                     println!("home: input lease revoked");
                 }
-                meshlink_input::warp_cursor_home();
             }
             latch = down;
         }

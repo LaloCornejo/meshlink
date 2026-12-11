@@ -635,16 +635,15 @@ final class TargetServer {
     }
 
     private func reclaim() {
-        if let revoked = lease.revoke() {
-            input.deactivate(peer: revoked.peer)
-            sessions[revoked.peer]?.revoke(lease: revoked.lease)
-            leaseChanged(false)
-            targetLog.info("home reclaimed the pointer")
-        }
+        guard let revoked = lease.revoke() else { return }
+        input.deactivate(peer: revoked.peer)
+        sessions[revoked.peer]?.revoke(lease: revoked.lease)
         injector.releaseAll()
+        leaseChanged(false)
         let bounds = CGDisplayBounds(CGMainDisplayID())
         CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
         CGDisplayShowCursor(CGMainDisplayID())
+        targetLog.info("home reclaimed the pointer")
     }
 
     private func handleListener(_ state: NWListener.State) {
