@@ -325,6 +325,21 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 **Total: about 69 developer days.**
 
+### Status 2026-12-11
+
+- M4 is complete: Mac and PC edge switching work in both directions, including
+  top and bottom on Windows. A single exclusive pointer lease arbitrates the
+  two edges and the phone controller. Home reclaims the pointer on either side.
+- M7 is partially complete: both PC monitors appear with real sizes, and the
+  layout canvas syncs between the Mac app and the Windows GUI. The Mac can sit
+  between the two PC displays visually; routing the internal monitor boundary
+  through the Mac is still pending.
+- M9 is complete: the Tauri Windows client has a tray, close-to-tray behavior,
+  a real installer, the meshlink brand, and a single-instance guard.
+- M5 and M6 remain: the clipboard and file pipeline exists in the engine and
+  the Apple clients, but the Windows GUI does not expose it yet. Screen view
+  exists on iOS; the Windows GUI and the final H.264 tuning are pending.
+
 ---
 
 ### M9 — Windows GUI (deviation, added 2026-12-10)

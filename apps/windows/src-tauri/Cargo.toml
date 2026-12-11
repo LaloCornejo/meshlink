@@ -17,6 +17,7 @@ meshlink-crypto = { path = "../../../crates/meshlink-crypto" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101.0", features = [

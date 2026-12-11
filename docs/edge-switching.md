@@ -65,6 +65,9 @@ its pointer crosses the edge. The target grants one owner at a time and gates
 pointer, button, scroll, and key injection on that owner. The lease carries a
 two-second TTL and the controller renews it while it owns the pointer.
 
+Windows supports all four edges: left, right, top, and bottom. The GUI computes
+the side from the Mac plate position and starts the edge process with that side.
+
 - A second controller is denied while a lease is live.
 - The target Home chord revokes the lease and returns its cursor to the center.
 - A revoked lease cannot be renewed with the same lease id for two seconds, so
@@ -84,6 +87,21 @@ Home chords:
 | Windows local | Control + Alt + Space |
 
 The phone controller also requests a lease for the lifetime of its session.
+
+### 2.4 Layout sync
+
+The Mac and the Windows GUI share the arrangement over the sealed control
+channel. The payload is a revision, the Mac screen size, and plate positions in
+canvas points. Each side writes the layout when its revision is newer, and the
+Mac polls every two seconds. A drag on either canvas reaches the other canvas
+within the poll interval.
+
+### 2.5 Installed Windows client
+
+The Windows client ships as an NSIS installer. The binary runs without a
+console, owns the target and edge child processes, and enforces a single
+instance so launching the shortcut while it lives in the tray opens the existing
+window instead of starting a second target.
 
 ## 3. Layout
 
@@ -213,6 +231,9 @@ runs in the callback and reads a shared `Arc<Mutex<EdgeState>>`.
 | Phone connects while edge active | Lease arbitrates, no stuck keys |
 | Home on the target while remote | Target cursor returns local; controller shows its cursor |
 | Edge on a target with an inbound lease | Outbound request is denied; pointer stays local |
+| Top edge from the PC with the Mac above | Enters the Mac at its bottom edge |
+| Bottom edge from the PC with the Mac below | Enters the Mac at its top edge |
+| Drag a plate on either canvas | The other canvas shows the same position |
 | Edge controller killed | Target releases all input |
 | Secure input field on Mac | Lease releases, no capture |
 | Sleep and wake | Controllers reconnect |
