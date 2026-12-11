@@ -34,6 +34,8 @@ fn main() {
             commands::send_clipboard,
             commands::fetch_clipboard,
             commands::send_file,
+            commands::start_screen,
+            commands::stop_screen,
             commands::save_layout,
             commands::load_layout,
             commands::activity,

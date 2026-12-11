@@ -110,11 +110,27 @@ fn attach(app: &AppHandle, child: &mut Child, source: Source, generation: u64) {
 
 fn pump<R: Read + Send + 'static>(app: &AppHandle, reader: R, source: Source, generation: u64) {
     for line in BufReader::new(reader).lines().map_while(Result::ok) {
+        let trimmed = line.trim();
+        if let Some(frame) = trimmed.strip_prefix("video-frame ") {
+            handle_video_frame(app, source, generation, frame);
+            continue;
+        }
         let Some(text) = parse::clean(&line) else {
             continue;
         };
         handle_line(app, source, generation, &text);
     }
+}
+
+fn handle_video_frame(app: &AppHandle, source: Source, generation: u64, frame: &str) {
+    if source != Source::Edge {
+        return;
+    }
+    let state = app.state::<AppState>();
+    if generation != generation_for(&state, source) {
+        return;
+    }
+    let _ = app.emit("video-frame", frame);
 }
 
 fn handle_line(app: &AppHandle, source: Source, generation: u64, text: &str) {

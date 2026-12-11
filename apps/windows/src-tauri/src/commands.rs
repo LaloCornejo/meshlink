@@ -149,6 +149,16 @@ pub fn fetch_clipboard(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn start_screen(app: AppHandle) -> Result<(), String> {
+    engine::edge_command(&app, "video-start")
+}
+
+#[tauri::command]
+pub fn stop_screen(app: AppHandle) -> Result<(), String> {
+    engine::edge_command(&app, "video-stop")
+}
+
+#[tauri::command]
 pub fn send_file(app: AppHandle, path: String) -> Result<(), String> {
     let path = path.trim();
     if path.is_empty() || path.contains('\n') || path.contains('\r') {

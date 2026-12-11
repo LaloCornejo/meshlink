@@ -21,6 +21,8 @@ export const api = {
   sendClipboard: () => invoke<void>("send_clipboard"),
   fetchClipboard: () => invoke<void>("fetch_clipboard"),
   sendFile: (path: string) => invoke<void>("send_file", { path }),
+  startScreen: () => invoke<void>("start_screen"),
+  stopScreen: () => invoke<void>("stop_screen"),
   saveLayout: (settings: LayoutSettings) =>
     invoke<void>("save_layout", { settings }),
   loadLayout: () => invoke<LayoutSettings>("load_layout"),

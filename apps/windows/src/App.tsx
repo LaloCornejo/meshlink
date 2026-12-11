@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AlertTriangle, X } from "lucide-react";
 
@@ -7,6 +8,7 @@ import { CanvasPane } from "./components/Canvas";
 import { Inspector } from "./components/Inspector";
 import { BrandMark } from "./components/BrandMark";
 import { PairingDialog } from "./components/PairingDialog";
+import { ScreenView } from "./components/ScreenView";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
@@ -31,6 +33,8 @@ export function App() {
   const [activityOpen, setActivityOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [screenOpen, setScreenOpen] = useState(false);
+  const [screenFrame, setScreenFrame] = useState<string | null>(null);
 
   const plates = useMemo(
     () => (status && layout ? buildPlates(status, layout) : []),
@@ -97,6 +101,18 @@ export function App() {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    listen<string>("video-frame", (event) => {
+      setScreenFrame(event.payload);
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => unlisten?.();
+  }, []);
+
   const act = async (run: () => Promise<unknown>) => {
     try {
       await run();
@@ -104,6 +120,17 @@ export function App() {
     } catch (reason) {
       setNotice(String(reason));
     }
+  };
+
+  const openScreen = () => {
+    setScreenOpen(true);
+    void act(api.startScreen);
+  };
+
+  const closeScreen = () => {
+    setScreenOpen(false);
+    setScreenFrame(null);
+    void act(api.stopScreen);
   };
 
   const boot = !status || !layout || !loaded;
@@ -173,6 +200,7 @@ export function App() {
         />
         <div className="body-divider body-divider--inspector" />
         <Inspector
+          onOpenScreen={openScreen}
           bridges={bridges}
           effectiveSide={effectiveSide}
           layout={layout}
@@ -194,6 +222,8 @@ export function App() {
       </div>
 
       <StatusBar onActivity={() => setActivityOpen(true)} status={status} />
+
+      {screenOpen && <ScreenView frame={screenFrame} onClose={closeScreen} />}
 
       {notice && (
         <div className="notice" role="alert">

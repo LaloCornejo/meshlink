@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::io::{BufRead, Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -14,11 +15,13 @@ use meshlink_clipboard::Content;
 use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, PublicIdentity, SessionKeys};
 use meshlink_input::{EdgeEvent, EdgeSide};
 use meshlink_net::input::InputSealer;
+use meshlink_net::media::MediaOpener;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
     AuthResponse, ButtonEvent, ClipboardData, ClipboardRequest, ControlMessage, FileChunk,
     FileDone, FileOffer, Hello, InputKind, InputPacket, KeyEvent, LeaseDenied, LeaseGrant,
-    LeaseRelease, LeaseRequest, LeaseRevoke, ScrollEvent, PROTOCOL_VERSION,
+    LeaseRelease, LeaseRequest, LeaseRevoke, ScrollEvent, VideoStart, VideoStop, MEDIA_FLAG_LAST,
+    PROTOCOL_VERSION,
 };
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpStream, UdpSocket};
@@ -37,6 +40,8 @@ enum EdgeCommand {
     ClipboardSend,
     ClipboardGet,
     FileSend(String),
+    VideoStart,
+    VideoStop,
 }
 
 /// Run an edge session until stopped.
@@ -61,12 +66,44 @@ pub async fn run(side_name: &str) -> Result<()> {
         .host_str()
         .ok_or_else(|| anyhow!("target URL has no host"))?
         .to_owned();
-    let socket = UdpSocket::bind("0.0.0.0:0").await.context("bind udp")?;
+    let socket = Arc::new(UdpSocket::bind("0.0.0.0:0").await.context("bind udp")?);
     socket
         .connect((host.as_str(), meshlink_proto::DATA_PORT))
         .await
         .context("connect udp")?;
     let sealer = InputSealer::new(&keys.input_c2s);
+    let media_socket = Arc::clone(&socket);
+    let media_key = keys.media_s2c;
+    tokio::spawn(async move {
+        let mut opener = MediaOpener::new(&media_key);
+        let mut buffer = vec![0_u8; 65_536];
+        let mut frame = Vec::new();
+        let mut stamp = 0_u32;
+        loop {
+            let Ok(length) = media_socket.recv(&mut buffer).await else {
+                break;
+            };
+            let Ok((header, payload)) = opener.open(&buffer[..length]) else {
+                continue;
+            };
+            if header.kind != 0 {
+                continue;
+            }
+            if header.timestamp_ms != stamp {
+                frame.clear();
+                stamp = header.timestamp_ms;
+            }
+            frame.extend_from_slice(&payload);
+            if frame.len() > 12_000_000 {
+                frame.clear();
+                continue;
+            }
+            if header.flags & MEDIA_FLAG_LAST != 0 {
+                println!("video-frame {}", STANDARD.encode(&frame));
+                frame.clear();
+            }
+        }
+    });
 
     let displays = meshlink_input::displays();
     let display = displays
@@ -105,6 +142,10 @@ pub async fn run(side_name: &str) -> Result<()> {
                 EdgeCommand::ClipboardGet
             } else if let Some(path) = trimmed.strip_prefix("file-send ") {
                 EdgeCommand::FileSend(path.to_owned())
+            } else if trimmed == "video-start" {
+                EdgeCommand::VideoStart
+            } else if trimmed == "video-stop" {
+                EdgeCommand::VideoStop
             } else {
                 continue;
             };
@@ -343,6 +384,21 @@ pub async fn run(side_name: &str) -> Result<()> {
                             Ok(()) => {}
                             Err(error) => println!("file error: {error:#}"),
                         }
+                    }
+                    Some(EdgeCommand::VideoStart) => {
+                        control
+                            .send(&ControlMessage::VideoStart(VideoStart {
+                                fps: 15,
+                                quality: 55,
+                                codec: "mjpeg".into(),
+                            }))
+                            .await?;
+                        send_move(&socket, &sealer, &mut sequence, x, y).await?;
+                        println!("video requested");
+                    }
+                    Some(EdgeCommand::VideoStop) => {
+                        control.send(&ControlMessage::VideoStop(VideoStop {})).await?;
+                        println!("video stopped");
                     }
                 }
             }

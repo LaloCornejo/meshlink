@@ -26,6 +26,7 @@ interface InspectorProps {
   onSendClipboard: () => void;
   onFetchClipboard: () => void;
   onSendFile: (path: string) => void;
+  onOpenScreen: () => void;
   onUnpair: (deviceId: string) => void;
 }
 
@@ -67,6 +68,7 @@ export function Inspector({
   onSendClipboard,
   onFetchClipboard,
   onSendFile,
+  onOpenScreen,
   onUnpair,
 }: InspectorProps) {
   const [confirmForget, setConfirmForget] = useState(false);
@@ -291,6 +293,20 @@ export function Inspector({
           </button>
           <p className="inspector-note">
             The Mac writes received files to Downloads/meshlink.
+          </p>
+
+          <div className="hairline inspector__hairline" />
+          <p className="micro">Screen</p>
+          <button
+            className="secondary-button"
+            disabled={!status.edgeRunning}
+            onClick={onOpenScreen}
+            type="button"
+          >
+            Show screen
+          </button>
+          <p className="inspector-note">
+            Start edge control and take the pointer to see the Mac screen.
           </p>
         </>
       )}

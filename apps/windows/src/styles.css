@@ -1639,3 +1639,38 @@ textarea {
   font-size: 10px;
   margin-top: 6px;
 }
+
+.screen-view {
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  bottom: 48px;
+  box-shadow: 0 24px 90px rgba(0, 0, 0, 0.55);
+  max-width: min(760px, calc(100vw - 48px));
+  overflow: hidden;
+  position: fixed;
+  right: 24px;
+  width: 720px;
+  z-index: 70;
+}
+
+.screen-view__bar {
+  align-items: center;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 10px 8px 14px;
+}
+
+.screen-view img {
+  background: #000;
+  display: block;
+  width: 100%;
+}
+
+.screen-view__wait {
+  color: var(--faint);
+  font-size: 11px;
+  padding: 34px 26px;
+  text-align: center;
+}
