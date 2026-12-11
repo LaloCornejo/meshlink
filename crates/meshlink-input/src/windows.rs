@@ -19,7 +19,10 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
     MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
-use ::windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+use ::windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+};
 use meshlink_proto::{ButtonEvent, DisplayInfo, KeyEvent, ScrollEvent, TextEvent};
 
 /// Windows does not gate injection behind a permission prompt.
@@ -152,10 +155,17 @@ fn send_mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: u32) {
 }
 
 fn send_key(vk: VIRTUAL_KEY, up: bool, extended_key: bool, unicode: Option<u16>) {
+    // The Windows keys are extended virtual keys. MapVirtualKeyW can return 0
+    // for them, and a scancode of 0 is dropped. Send the virtual key instead.
+    let is_win = unicode.is_none() && (vk.0 == 0x5B || vk.0 == 0x5C);
+    let use_scancode = unicode.is_none() && !is_win;
+
     let mut flags = if unicode.is_some() {
         KEYEVENTF_UNICODE.0
-    } else {
+    } else if use_scancode {
         KEYEVENTF_SCANCODE.0
+    } else {
+        0
     };
     if up {
         flags |= KEYEVENTF_KEYUP.0;
@@ -163,11 +173,15 @@ fn send_key(vk: VIRTUAL_KEY, up: bool, extended_key: bool, unicode: Option<u16>)
     if extended_key {
         flags |= KEYEVENTF_EXTENDEDKEY.0;
     }
-    let scan = unicode.unwrap_or_else(|| {
+    let scan = if let Some(unit) = unicode {
+        unit
+    } else if use_scancode {
         unsafe { MapVirtualKeyW(u32::from(vk.0), MAPVK_VK_TO_VSC) }
             .try_into()
             .unwrap_or(0)
-    });
+    } else {
+        0
+    };
     let input = INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -290,6 +304,8 @@ thread_local! {
 
 struct EdgeRuntime {
     side: EdgeSide,
+    origin_x: i32,
+    origin_y: i32,
     width: f64,
     height: f64,
     sender: UnboundedSender<EdgeEvent>,
@@ -303,9 +319,19 @@ struct EdgeRuntime {
 }
 
 impl EdgeRuntime {
-    fn new(side: EdgeSide, width: f64, height: f64, sender: UnboundedSender<EdgeEvent>) -> Self {
+    fn new(
+        side: EdgeSide,
+        origin_x: i32,
+        origin_y: i32,
+        width: f64,
+        height: f64,
+        center: POINT,
+        sender: UnboundedSender<EdgeEvent>,
+    ) -> Self {
         Self {
             side,
+            origin_x,
+            origin_y,
             width,
             height,
             sender,
@@ -313,10 +339,7 @@ impl EdgeRuntime {
             entered: false,
             vx: 0.0,
             vy: 0.5,
-            center: POINT {
-                x: (width / 2.0) as i32,
-                y: (height / 2.0) as i32,
-            },
+            center,
             warp_guard: false,
             cursor_hidden: false,
         }
@@ -354,8 +377,8 @@ impl EdgeRuntime {
 
         if !self.remote {
             let at_edge = match self.side {
-                EdgeSide::Left => x <= 1.0,
-                EdgeSide::Right => x >= self.width - 2.0,
+                EdgeSide::Left => x <= f64::from(self.origin_x) + 1.0,
+                EdgeSide::Right => x >= f64::from(self.origin_x) + self.width - 2.0,
             };
             if !at_edge {
                 return false;
@@ -367,7 +390,7 @@ impl EdgeRuntime {
                 EdgeSide::Left => 1.0,
                 EdgeSide::Right => 0.0,
             };
-            self.vy = (y / self.height).clamp(0.0, 1.0);
+            self.vy = ((y - f64::from(self.origin_y)) / self.height).clamp(0.0, 1.0);
             let _ = self.sender.send(EdgeEvent::Enter { y: self.vy });
             self.hide_cursor();
             self.warp_center();
@@ -397,10 +420,10 @@ impl EdgeRuntime {
             self.remote = false;
             self.show_cursor();
             let local_x = match self.side {
-                EdgeSide::Left => 2,
-                EdgeSide::Right => self.width as i32 - 2,
+                EdgeSide::Left => self.origin_x + 2,
+                EdgeSide::Right => self.origin_x + self.width as i32 - 2,
             };
-            let local_y = (self.vy * self.height) as i32;
+            let local_y = self.origin_y + (self.vy * self.height) as i32;
             unsafe {
                 let _ = SetCursorPos(local_x, local_y);
             }
@@ -551,15 +574,25 @@ unsafe extern "system" fn keyboard_hook(code: i32, wparam: WPARAM, lparam: LPARA
 /// Install low-level mouse and keyboard hooks on a message-loop thread.
 pub fn start_edge_capture(
     side: EdgeSide,
-    width: f64,
-    height: f64,
+    _width: f64,
+    _height: f64,
     sender: UnboundedSender<EdgeEvent>,
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("meshlink-edge-hooks".to_owned())
         .spawn(move || {
+            let origin_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+            let origin_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+            let width = f64::from(unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1));
+            let height = f64::from(unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1));
+            let center = POINT {
+                x: unsafe { GetSystemMetrics(SM_CXSCREEN) } / 2,
+                y: unsafe { GetSystemMetrics(SM_CYSCREEN) } / 2,
+            };
             EDGE.with(|cell| {
-                *cell.borrow_mut() = Some(EdgeRuntime::new(side, width, height, sender));
+                *cell.borrow_mut() = Some(EdgeRuntime::new(
+                    side, origin_x, origin_y, width, height, center, sender,
+                ));
             });
 
             let mouse = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0) };

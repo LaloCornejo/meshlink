@@ -51,6 +51,7 @@ final class InputInjector: @unchecked Sendable {
             wheel3: 0
         ) else { return }
         event.location = point
+        mark(event)
         event.post(tap: .cghidEventTap)
     }
 
@@ -64,6 +65,7 @@ final class InputInjector: @unchecked Sendable {
         lock.lock()
         event.flags = flags
         lock.unlock()
+        mark(event)
         event.post(tap: .cghidEventTap)
     }
 
@@ -79,9 +81,11 @@ final class InputInjector: @unchecked Sendable {
                 unicodeString: buffer.baseAddress
             )
         }
+        mark(down)
         down.post(tap: .cghidEventTap)
 
         if let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
+            mark(up)
             up.post(tap: .cghidEventTap)
         }
     }
@@ -93,6 +97,7 @@ final class InputInjector: @unchecked Sendable {
             mouseCursorPosition: point,
             mouseButton: button
         ) else { return }
+        mark(event)
         event.post(tap: .cghidEventTap)
     }
 
@@ -149,6 +154,12 @@ final class InputInjector: @unchecked Sendable {
         CGGetActiveDisplayList(count, &displays, &count)
         let id = displays.indices.contains(Int(index)) ? displays[Int(index)] : CGMainDisplayID()
         return CGDisplayBounds(id)
+    }
+
+    static let injectedMagic: Int64 = 0x4D53_484C
+
+    private func mark(_ event: CGEvent) {
+        event.setIntegerValueField(.eventSourceUserData, value: Self.injectedMagic)
     }
 
     static let keycodes: [UInt16: CGKeyCode] = [

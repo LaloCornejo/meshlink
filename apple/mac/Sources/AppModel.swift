@@ -33,12 +33,14 @@ final class AppModel: ObservableObject {
     private var identity: Identity?
     private var target: TargetServer?
     private var edgeClient: EdgeClient?
+    private var edgeSuppressed = false
 
     init() {
         loadIdentity()
         loadLayout()
         mergeTargets()
         refreshPermissions()
+        autoStartEdgeIfNeeded()
         pairedPeers = visiblePeers()
         startTarget()
         startDiscovery()
@@ -97,6 +99,7 @@ final class AppModel: ObservableObject {
         draggedID = nil
         dockGuide = nil
         save()
+        autoStartEdgeIfNeeded()
     }
 
     func autoArrange() {
@@ -122,6 +125,9 @@ final class AppModel: ObservableObject {
     func refreshPermissions() {
         accessibility = AXIsProcessTrusted()
         screenRecording = CGPreflightScreenCaptureAccess()
+        if accessibility {
+            autoStartEdgeIfNeeded()
+        }
     }
 
     func requestAccessibility() {
@@ -250,6 +256,7 @@ final class AppModel: ObservableObject {
 
     func startEdge(for plate: Plate) {
         guard let record = target(for: plate), let identity else { return }
+        edgeSuppressed = false
         guard let side = edgeSide(for: plate) else {
             edgeNotice = "Dock this screen against the Mac first."
             return
@@ -280,6 +287,7 @@ final class AppModel: ObservableObject {
     }
 
     func stopEdge() {
+        edgeSuppressed = true
         edgeClient?.stop()
         edgeClient = nil
         if let edgePlateID {
@@ -287,6 +295,18 @@ final class AppModel: ObservableObject {
         }
         edgePlateID = nil
         edgeState = .idle
+    }
+
+    private func autoStartEdgeIfNeeded() {
+        guard !edgeSuppressed, edgeClient == nil, accessibility else { return }
+        guard
+            let plate = plates.first(where: {
+                target(for: $0) != nil && edgeSide(for: $0) != nil
+            })
+        else {
+            return
+        }
+        startEdge(for: plate)
     }
 
     private func setPlateOnline(_ id: String, _ online: Bool) {

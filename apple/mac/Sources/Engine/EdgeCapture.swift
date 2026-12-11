@@ -151,6 +151,9 @@ private final class EdgeTapContext {
     }
 
     func handle(type: CGEventType, event: CGEvent) -> Bool {
+        if event.getIntegerValueField(.eventSourceUserData) == InputInjector.injectedMagic {
+            return false
+        }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
@@ -270,6 +273,18 @@ private final class EdgeTapContext {
         {
             remote = false
             warpToLocalEdge()
+            handler(.releaseAll)
+            return true
+        }
+
+        // Home shortcut: release and return to the local desktop center.
+        if type == .keyDown,
+           code == 0x04,
+           flags.contains(.maskControl),
+           flags.contains(.maskAlternate)
+        {
+            remote = false
+            CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
             handler(.releaseAll)
             return true
         }
