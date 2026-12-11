@@ -48,6 +48,8 @@ final class RemoteInputModel: ObservableObject {
     private var hasFrameTimestamp = false
     private var currentQuality: UInt8 = 55
     private var lastFrameAt = Date()
+    private var lastVideoFrameAt = Date()
+    private var videoWatchdog: Task<Void, Never>?
     private var frameCounter = 0
     private var frameIntervalTotal: TimeInterval = 0
     private var hardwareModifiers: Set<UInt16> = []
@@ -74,7 +76,11 @@ final class RemoteInputModel: ObservableObject {
         }
         self.udp.start()
         self.feedback.prepare()
+        self.h264Decoder.onNeedsRestart = { [weak self] in
+            self?.restartVideoForRecovery()
+        }
         startVideo(quality: 55)
+        startVideoWatchdog()
         startKeepalive()
         startLease()
     }
@@ -86,6 +92,8 @@ final class RemoteInputModel: ObservableObject {
         reader = nil
         leaseTask?.cancel()
         leaseTask = nil
+        videoWatchdog?.cancel()
+        videoWatchdog = nil
         if ownsLease, lease != 0 {
             let ending = lease
             Task {
@@ -180,8 +188,14 @@ final class RemoteInputModel: ObservableObject {
         frameBuffer.removeAll()
         hasFrameTimestamp = false
         lastFrameAt = Date()
+        lastVideoFrameAt = Date()
         frameCounter = 0
         frameIntervalTotal = 0
+        udp.sendMove(
+            display: 0,
+            x: normalized(cursor.x),
+            y: normalized(cursor.y)
+        )
         let codec = useH264 ? "h264" : "mjpeg"
         Task {
             try? await control.send(
@@ -208,6 +222,7 @@ final class RemoteInputModel: ObservableObject {
             return
         }
         if header.flags & 2 != 0 {
+            lastVideoFrameAt = Date()
             if header.kind == 1 {
                 h264Decoder.decode(frameBuffer, timestampMS: frameTimestamp)
             } else if let image = UIImage(data: frameBuffer) {
@@ -230,6 +245,24 @@ final class RemoteInputModel: ObservableObject {
                 }
             }
         }
+    }
+
+    private func startVideoWatchdog() {
+        videoWatchdog?.cancel()
+        videoWatchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled, self.useH264 else { continue }
+                if Date().timeIntervalSince(self.lastVideoFrameAt) > 1.6 {
+                    self.restartVideoForRecovery()
+                }
+            }
+        }
+    }
+
+    private func restartVideoForRecovery() {
+        guard useH264 else { return }
+        startVideo(quality: currentQuality)
     }
 
     private func lostLease() {

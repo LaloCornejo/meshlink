@@ -81,8 +81,13 @@ final class H264Encoder {
         )
         VTSessionSetProperty(
             created,
+            key: kVTCompressionPropertyKey_ExpectedFrameRate,
+            value: NSNumber(value: 15)
+        )
+        VTSessionSetProperty(
+            created,
             key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
-            value: NSNumber(value: 30)
+            value: NSNumber(value: 15)
         )
         VTCompressionSessionPrepareToEncodeFrames(created)
         session = created

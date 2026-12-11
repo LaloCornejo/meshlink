@@ -13,6 +13,7 @@ final class H264Decoder {
     private var cachedFormat: CMVideoFormatDescription?
     private var cachedSPS: Data?
     private var cachedPPS: Data?
+    var onNeedsRestart: (() -> Void)?
 
     init() {
         layer.videoGravity = .resizeAspect
@@ -115,6 +116,10 @@ final class H264Decoder {
             attachmentMode: kCMAttachmentMode_ShouldNotPropagate
         )
         layer.enqueue(sample)
+        if layer.status == .failed || layer.requiresFlushToResumeDecoding {
+            layer.flush()
+            onNeedsRestart?()
+        }
     }
 
     private static func makeFormat(sps: Data, pps: Data) -> CMVideoFormatDescription? {
