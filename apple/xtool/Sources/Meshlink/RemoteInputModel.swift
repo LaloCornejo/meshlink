@@ -176,6 +176,7 @@ final class RemoteInputModel: ObservableObject {
     private func startVideo(quality: UInt8) {
         currentQuality = quality
         mediaOpener = MediaOpener(key: mediaKey)
+        h264Decoder.reset()
         frameBuffer.removeAll()
         hasFrameTimestamp = false
         lastFrameAt = Date()
