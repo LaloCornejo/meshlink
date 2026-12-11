@@ -16,7 +16,10 @@ $ErrorActionPreference = "Stop"
 $appDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Resolve-Path (Join-Path $appDir "..\..")
 $triple = "x86_64-pc-windows-msvc"
-$rustcInfo = rustc -vV 2>$null
+$priorErrorAction = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+$rustcInfo = & rustc -vV 2>$null
+$ErrorActionPreference = $priorErrorAction
 foreach ($line in $rustcInfo) {
     if ($line -like "host:*") {
         $triple = $line.Substring(5).Trim()
