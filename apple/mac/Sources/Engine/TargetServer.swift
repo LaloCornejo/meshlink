@@ -194,7 +194,7 @@ final class TargetSession: @unchecked Sendable {
                 proto: 1,
                 deviceID: targetID,
                 name: targetName,
-                capabilities: 0b111,
+                capabilities: 0b11,
                 identity: target.bytes.base64EncodedString()
             )
         )
