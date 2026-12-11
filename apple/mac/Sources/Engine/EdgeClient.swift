@@ -150,10 +150,15 @@ final class EdgeClient {
     private var retryCount = 0
     private var stopped = false
     private var pendingFile: URL?
+    private var mediaKey: Data?
     private var mediaOpener: MediaOpener?
     private var frameBuffer = Data()
     private var frameTimestamp: UInt32 = 0
     private var hasFrameTimestamp = false
+    private var currentQuality: UInt8 = 55
+    private var lastFrameAt = Date()
+    private var frameCounter = 0
+    private var frameIntervalTotal: TimeInterval = 0
     private var fileAccepts: [UInt64: CheckedContinuation<UInt64, Never>] = [:]
     private var fileDones: [UInt64: CheckedContinuation<Void, Never>] = [:]
     private var pendingAccepts: [UInt64: UInt64] = [:]
@@ -308,6 +313,7 @@ final class EdgeClient {
 
             let udp = EdgeUDPSender(host: host, key: keys.inputClientToServer)
             let opener = MediaOpener(key: keys.mediaServerToClient)
+            self.mediaKey = keys.mediaServerToClient
             self.mediaOpener = opener
             udp.onMedia = { [weak self] data in
                 Task { @MainActor in
@@ -553,10 +559,21 @@ final class EdgeClient {
     }
 
     func startScreen() {
-        guard let sealed, let udp else { return }
+        restartScreen(quality: 55)
+    }
+
+    private func restartScreen(quality: UInt8) {
+        guard let sealed, let udp, let mediaKey else { return }
+        currentQuality = quality
+        mediaOpener = MediaOpener(key: mediaKey)
+        frameBuffer.removeAll()
+        hasFrameTimestamp = false
+        lastFrameAt = Date()
+        frameCounter = 0
+        frameIntervalTotal = 0
         Task {
             try? await sealed.send(
-                try Wire.encode(OutVideoStart(fps: 15, quality: 55, codec: "mjpeg"))
+                try Wire.encode(OutVideoStart(fps: 15, quality: quality, codec: "mjpeg"))
             )
         }
         udp.sendMove(display: display, x: cursorX, y: cursorY)
@@ -590,6 +607,21 @@ final class EdgeClient {
         if header.flags & 2 != 0, let image = NSImage(data: frameBuffer) {
             onFrame?(image)
             frameBuffer.removeAll(keepingCapacity: true)
+            let now = Date()
+            let interval = now.timeIntervalSince(lastFrameAt)
+            lastFrameAt = now
+            frameCounter += 1
+            frameIntervalTotal += interval
+            if frameCounter >= 30 {
+                let average = frameIntervalTotal / Double(frameCounter)
+                frameCounter = 0
+                frameIntervalTotal = 0
+                if average > 0.12, currentQuality > 25 {
+                    restartScreen(quality: currentQuality - 10)
+                } else if average < 0.07, currentQuality < 70 {
+                    restartScreen(quality: min(currentQuality + 5, 70))
+                }
+            }
         }
     }
 

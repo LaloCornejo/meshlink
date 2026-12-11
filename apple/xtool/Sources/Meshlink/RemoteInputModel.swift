@@ -37,11 +37,16 @@ final class RemoteInputModel: ObservableObject {
 
     private let control: SealedChannel
     private let udp: UDPInputSender
-    private let mediaOpener: MediaOpener
+    private let mediaKey: Data
+    private var mediaOpener: MediaOpener
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private var frameBuffer = Data()
     private var frameTimestamp: UInt32 = 0
     private var hasFrameTimestamp = false
+    private var currentQuality: UInt8 = 55
+    private var lastFrameAt = Date()
+    private var frameCounter = 0
+    private var frameIntervalTotal: TimeInterval = 0
     private var hardwareModifiers: Set<UInt16> = []
     private var keepalive: Task<Void, Never>?
     private var reader: Task<Void, Never>?
@@ -56,6 +61,7 @@ final class RemoteInputModel: ObservableObject {
         self.peer = remote.peer
         self.control = remote.control
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
+        self.mediaKey = remote.mediaKey
         self.mediaOpener = MediaOpener(key: remote.mediaKey)
         self.udp.onMedia = { [weak self] data in
             Task { @MainActor in
@@ -64,11 +70,7 @@ final class RemoteInputModel: ObservableObject {
         }
         self.udp.start()
         self.feedback.prepare()
-        Task {
-            try? await self.control.send(
-                try WireCodec.encode(VideoStartOut(fps: 15, quality: 55, codec: "mjpeg"))
-            )
-        }
+        startVideo(quality: 55)
         startKeepalive()
         startLease()
     }
@@ -166,6 +168,21 @@ final class RemoteInputModel: ObservableObject {
         }
     }
 
+    private func startVideo(quality: UInt8) {
+        currentQuality = quality
+        mediaOpener = MediaOpener(key: mediaKey)
+        frameBuffer.removeAll()
+        hasFrameTimestamp = false
+        lastFrameAt = Date()
+        frameCounter = 0
+        frameIntervalTotal = 0
+        Task {
+            try? await control.send(
+                try WireCodec.encode(VideoStartOut(fps: 15, quality: quality, codec: "mjpeg"))
+            )
+        }
+    }
+
     private func ingestMedia(_ data: Data) {
         guard let (header, payload) = try? mediaOpener.open(data), header.kind == 0 else {
             return
@@ -183,6 +200,21 @@ final class RemoteInputModel: ObservableObject {
         if header.flags & 2 != 0, let image = UIImage(data: frameBuffer) {
             frame = image
             frameBuffer.removeAll(keepingCapacity: true)
+            let now = Date()
+            let interval = now.timeIntervalSince(lastFrameAt)
+            lastFrameAt = now
+            frameCounter += 1
+            frameIntervalTotal += interval
+            if frameCounter >= 30 {
+                let average = frameIntervalTotal / Double(frameCounter)
+                frameCounter = 0
+                frameIntervalTotal = 0
+                if average > 0.12, currentQuality > 25 {
+                    startVideo(quality: currentQuality - 10)
+                } else if average < 0.07, currentQuality < 70 {
+                    startVideo(quality: min(currentQuality + 5, 70))
+                }
+            }
         }
     }
 
