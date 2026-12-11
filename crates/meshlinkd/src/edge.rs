@@ -38,7 +38,9 @@ pub async fn run(side_name: &str) -> Result<()> {
     let side = match side_name {
         "left" => EdgeSide::Left,
         "right" => EdgeSide::Right,
-        other => bail!("edge must be left or right, got {other}"),
+        "top" => EdgeSide::Top,
+        "bottom" => EdgeSide::Bottom,
+        other => bail!("edge must be left, right, top, or bottom, got {other}"),
     };
 
     let (mut control, target, keys) = connect().await?;
@@ -73,6 +75,8 @@ pub async fn run(side_name: &str) -> Result<()> {
         match side {
             EdgeSide::Left => "left",
             EdgeSide::Right => "right",
+            EdgeSide::Top => "top",
+            EdgeSide::Bottom => "bottom",
         }
     );
 

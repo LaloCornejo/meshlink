@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import type {
   ActivityView,
+  EdgeSide,
   LayoutSettings,
   Status,
 } from "../types";
@@ -15,7 +16,7 @@ export const api = {
   pairWithLink: (link: string) => invoke<void>("pair_with_link", { link }),
   confirmPairing: () => invoke<void>("confirm_pairing"),
   cancelPairing: () => invoke<void>("cancel_pairing"),
-  startEdge: (side: "left" | "right") => invoke<void>("start_edge", { side }),
+  startEdge: (side: EdgeSide) => invoke<void>("start_edge", { side }),
   stopEdge: () => invoke<void>("stop_edge"),
   saveLayout: (settings: LayoutSettings) =>
     invoke<void>("save_layout", { settings }),

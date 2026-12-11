@@ -2,7 +2,7 @@ export type Platform = "windows" | "mac" | "iphone" | "ipad" | "device";
 
 export type PairKind = "target" | "controller";
 export type PairPhase = "idle" | "waiting" | "confirming" | "paired" | "failed";
-export type EdgeSide = "left" | "right";
+export type EdgeSide = "left" | "right" | "top" | "bottom";
 export type EdgeOverride = "auto" | EdgeSide;
 
 export interface MonitorView {

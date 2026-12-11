@@ -152,10 +152,15 @@ export function computeEdge(plates: Plate[]): EdgePlacement {
   }
   const minX = Math.min(...monitors.map((plate) => plate.x));
   const maxX = Math.max(...monitors.map((plate) => plate.x + plate.width));
+  const minY = Math.min(...monitors.map((plate) => plate.y));
+  const maxY = Math.max(...monitors.map((plate) => plate.y + plate.height));
   const center = mac.x + mac.width / 2;
+  const centerY = mac.y + mac.height / 2;
 
   if (center <= minX) return { side: "left", between: false };
   if (center >= maxX) return { side: "right", between: false };
+  if (centerY <= minY) return { side: "top", between: false };
+  if (centerY >= maxY) return { side: "bottom", between: false };
   return {
     side: center < (minX + maxX) / 2 ? "left" : "right",
     between: true,

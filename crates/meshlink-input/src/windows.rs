@@ -512,6 +512,8 @@ impl EdgeRuntime {
             let at_edge = match self.side {
                 EdgeSide::Left => x <= f64::from(self.origin_x) + 1.0,
                 EdgeSide::Right => x >= f64::from(self.origin_x) + self.width - 2.0,
+                EdgeSide::Top => y <= f64::from(self.origin_y) + 1.0,
+                EdgeSide::Bottom => y >= f64::from(self.origin_y) + self.height - 2.0,
             };
             if !at_edge {
                 return false;
@@ -522,8 +524,17 @@ impl EdgeRuntime {
             self.vx = match self.side {
                 EdgeSide::Left => 1.0,
                 EdgeSide::Right => 0.0,
+                EdgeSide::Top | EdgeSide::Bottom => {
+                    ((x - f64::from(self.origin_x)) / self.width).clamp(0.0, 1.0)
+                }
             };
-            self.vy = ((y - f64::from(self.origin_y)) / self.height).clamp(0.0, 1.0);
+            self.vy = match self.side {
+                EdgeSide::Top => 1.0,
+                EdgeSide::Bottom => 0.0,
+                EdgeSide::Left | EdgeSide::Right => {
+                    ((y - f64::from(self.origin_y)) / self.height).clamp(0.0, 1.0)
+                }
+            };
             let _ = self.sender.send(EdgeEvent::Enter { y: self.vy });
             self.ensure_hidden();
             self.warp_center();
@@ -534,11 +545,14 @@ impl EdgeRuntime {
         let dx = x - f64::from(self.center.x);
         let dy = y - f64::from(self.center.y);
         let next_x = self.vx + dx / self.width;
-        let next_y = (self.vy + dy / self.height).clamp(0.0, 1.0);
+        let next_y_raw = self.vy + dy / self.height;
+        let next_y = next_y_raw.clamp(0.0, 1.0);
 
         let inside = match self.side {
             EdgeSide::Left => next_x < 0.97,
             EdgeSide::Right => next_x > 0.03,
+            EdgeSide::Top => next_y_raw < 0.97,
+            EdgeSide::Bottom => next_y_raw > 0.03,
         };
         if inside {
             self.entered = true;
@@ -548,16 +562,31 @@ impl EdgeRuntime {
             && match self.side {
                 EdgeSide::Left => next_x >= 1.0,
                 EdgeSide::Right => next_x <= 0.0,
+                EdgeSide::Top => next_y_raw >= 1.0,
+                EdgeSide::Bottom => next_y_raw <= 0.0,
             };
 
         if should_exit {
             self.remote = false;
             self.show_cursor();
-            let local_x = match self.side {
-                EdgeSide::Left => self.origin_x + 2,
-                EdgeSide::Right => self.origin_x + self.width as i32 - 2,
+            let (local_x, local_y) = match self.side {
+                EdgeSide::Left => (
+                    self.origin_x + 2,
+                    self.origin_y + (self.vy * self.height) as i32,
+                ),
+                EdgeSide::Right => (
+                    self.origin_x + self.width as i32 - 2,
+                    self.origin_y + (self.vy * self.height) as i32,
+                ),
+                EdgeSide::Top => (
+                    self.origin_x + (self.vx * self.width) as i32,
+                    self.origin_y + 2,
+                ),
+                EdgeSide::Bottom => (
+                    self.origin_x + (self.vx * self.width) as i32,
+                    self.origin_y + self.height as i32 - 2,
+                ),
             };
-            let local_y = self.origin_y + (self.vy * self.height) as i32;
             unsafe {
                 let _ = SetCursorPos(local_x, local_y);
             }
@@ -613,11 +642,24 @@ impl EdgeRuntime {
         if down && vk == VK_ESCAPE.0 && ctrl && alt {
             self.remote = false;
             self.show_cursor();
-            let local_x = match self.side {
-                EdgeSide::Left => self.origin_x + 2,
-                EdgeSide::Right => self.origin_x + self.width as i32 - 2,
+            let (local_x, local_y) = match self.side {
+                EdgeSide::Left => (
+                    self.origin_x + 2,
+                    self.origin_y + (self.vy * self.height) as i32,
+                ),
+                EdgeSide::Right => (
+                    self.origin_x + self.width as i32 - 2,
+                    self.origin_y + (self.vy * self.height) as i32,
+                ),
+                EdgeSide::Top => (
+                    self.origin_x + (self.vx * self.width) as i32,
+                    self.origin_y + 2,
+                ),
+                EdgeSide::Bottom => (
+                    self.origin_x + (self.vx * self.width) as i32,
+                    self.origin_y + self.height as i32 - 2,
+                ),
             };
-            let local_y = self.origin_y + (self.vy * self.height) as i32;
             unsafe {
                 let _ = SetCursorPos(local_x, local_y);
             }

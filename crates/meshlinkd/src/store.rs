@@ -294,7 +294,10 @@ pub fn save_shared_layout(state: &meshlink_proto::LayoutState) -> Result<bool, S
     current.mac_width = state.mac_width.clamp(320, 16_384);
     current.mac_height = state.mac_height.clamp(240, 16_384);
     current.revision = state.revision;
-    if matches!(state.edge_override.as_str(), "auto" | "left" | "right") {
+    if matches!(
+        state.edge_override.as_str(),
+        "auto" | "left" | "right" | "top" | "bottom"
+    ) {
         current.edge_override.clone_from(&state.edge_override);
     }
     let dir = data_dir().map_err(|error| format!("{error:#}"))?;

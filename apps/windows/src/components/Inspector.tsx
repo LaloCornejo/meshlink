@@ -171,7 +171,7 @@ export function Inspector({
           <div className="hairline inspector__hairline" />
           <p className="micro">Edge control</p>
           <div className="segmented" role="group" aria-label="Edge side">
-            {(["auto", "left", "right"] as const).map((value) => (
+            {(["auto", "left", "right", "top", "bottom"] as const).map((value) => (
               <button
                 aria-pressed={layout.edgeOverride === value}
                 className={
@@ -182,7 +182,9 @@ export function Inspector({
                 onClick={() => onSetEdgeOverride(value)}
                 type="button"
               >
-                {value === "auto" ? "Auto" : value === "left" ? "Left" : "Right"}
+                {value === "auto"
+                  ? "Auto"
+                  : value.charAt(0).toUpperCase() + value.slice(1)}
               </button>
             ))}
           </div>
@@ -220,7 +222,11 @@ export function Inspector({
               ? "This screen sits between the PC displays. Windows captures the outer desktop edge, so choose the side that faces the Mac."
               : effectiveSide === "left"
                 ? "Move left off the PC to reach the Mac. Move right to return."
-                : "Move right off the PC to reach the Mac. Move left to return."}
+                : effectiveSide === "right"
+                  ? "Move right off the PC to reach the Mac. Move left to return."
+                  : effectiveSide === "top"
+                    ? "Move up off the PC to reach the Mac. Move down to return."
+                    : "Move down off the PC to reach the Mac. Move up to return."}
           </p>
           {layout.edgeOverride !== "auto" && (
             <p className="inspector-faint">Manual side. Auto uses the Mac position.</p>

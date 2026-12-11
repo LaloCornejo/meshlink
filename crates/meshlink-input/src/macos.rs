@@ -543,11 +543,23 @@ pub fn start_edge_capture(
                                 let at_edge = match side {
                                     EdgeSide::Left => point.x <= 2.0,
                                     EdgeSide::Right => point.x >= width - 2.0,
+                                    EdgeSide::Top => point.y <= 2.0,
+                                    EdgeSide::Bottom => point.y >= height - 2.0,
                                 };
                                 if at_edge {
                                     remote.set(true);
-                                    vx.set(0.0);
-                                    vy.set((point.y / height).clamp(0.0, 1.0));
+                                    let (start_x, start_y) = match side {
+                                        EdgeSide::Left => (1.0, (point.y / height).clamp(0.0, 1.0)),
+                                        EdgeSide::Right => {
+                                            (0.0, (point.y / height).clamp(0.0, 1.0))
+                                        }
+                                        EdgeSide::Top => ((point.x / width).clamp(0.0, 1.0), 1.0),
+                                        EdgeSide::Bottom => {
+                                            ((point.x / width).clamp(0.0, 1.0), 0.0)
+                                        }
+                                    };
+                                    vx.set(start_x);
+                                    vy.set(start_y);
                                     let _ = sender.send(EdgeEvent::Enter { y: vy.get() });
                                     return CallbackResult::Drop;
                                 }
@@ -561,19 +573,33 @@ pub fn start_edge_capture(
                                     event.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y),
                                 )
                                 .unwrap_or(0);
-                                let next = vx.get() + f64::from(dx) / width;
-                                if next <= 0.0 {
+                                let next_x = vx.get() + f64::from(dx) / width;
+                                let next_y = vy.get() + f64::from(dy) / height;
+                                let exit = match side {
+                                    EdgeSide::Left => next_x >= 1.0,
+                                    EdgeSide::Right => next_x <= 0.0,
+                                    EdgeSide::Top => next_y >= 1.0,
+                                    EdgeSide::Bottom => next_y <= 0.0,
+                                };
+                                if exit
+                                    && ((side == EdgeSide::Left && vx.get() < 0.97)
+                                        || (side == EdgeSide::Right && vx.get() > 0.03)
+                                        || (side == EdgeSide::Top && vy.get() < 0.97)
+                                        || (side == EdgeSide::Bottom && vy.get() > 0.03))
+                                {
                                     remote.set(false);
-                                    let local_x = match side {
-                                        EdgeSide::Left => 4.0,
-                                        EdgeSide::Right => width - 4.0,
+                                    let (local_x, local_y) = match side {
+                                        EdgeSide::Left => (4.0, vy.get() * height),
+                                        EdgeSide::Right => (width - 4.0, vy.get() * height),
+                                        EdgeSide::Top => (vx.get() * width, 4.0),
+                                        EdgeSide::Bottom => (vx.get() * width, height - 4.0),
                                     };
-                                    warp_cursor(local_x, vy.get() * height);
+                                    warp_cursor(local_x, local_y);
                                     let _ = sender.send(EdgeEvent::Exit);
                                     return CallbackResult::Drop;
                                 }
-                                vx.set(next.clamp(0.0, 1.0));
-                                vy.set((vy.get() + f64::from(dy) / height).clamp(0.0, 1.0));
+                                vx.set(next_x.clamp(0.0, 1.0));
+                                vy.set(next_y.clamp(0.0, 1.0));
                                 let _ = sender.send(EdgeEvent::Move {
                                     x: vx.get(),
                                     y: vy.get(),
@@ -623,11 +649,13 @@ pub fn start_edge_capture(
                                 && flags.contains(CGEventFlags::CGEventFlagAlternate);
                             if remote.get() && chord && code == 0x35 {
                                 remote.set(false);
-                                let local_x = match side {
-                                    EdgeSide::Left => 4.0,
-                                    EdgeSide::Right => width - 4.0,
+                                let (local_x, local_y) = match side {
+                                    EdgeSide::Left => (4.0, vy.get() * height),
+                                    EdgeSide::Right => (width - 4.0, vy.get() * height),
+                                    EdgeSide::Top => (vx.get() * width, 4.0),
+                                    EdgeSide::Bottom => (vx.get() * width, height - 4.0),
                                 };
-                                warp_cursor(local_x, vy.get() * height);
+                                warp_cursor(local_x, local_y);
                                 let _ = sender.send(EdgeEvent::ReleaseAll);
                                 return CallbackResult::Drop;
                             }

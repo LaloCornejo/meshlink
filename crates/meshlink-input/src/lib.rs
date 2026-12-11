@@ -58,6 +58,8 @@ pub enum EdgeEvent {
 pub enum EdgeSide {
     Left,
     Right,
+    Top,
+    Bottom,
 }
 
 #[cfg(target_os = "macos")]

@@ -188,10 +188,16 @@ impl Default for LayoutSettings {
 
 impl LayoutSettings {
     pub fn sanitized(mut self) -> Self {
-        if !matches!(self.edge_override.as_str(), "auto" | "left" | "right") {
+        if !matches!(
+            self.edge_override.as_str(),
+            "auto" | "left" | "right" | "top" | "bottom"
+        ) {
             self.edge_override = "auto".to_owned();
         }
-        if !matches!(self.resolved_side.as_str(), "left" | "right") {
+        if !matches!(
+            self.resolved_side.as_str(),
+            "left" | "right" | "top" | "bottom"
+        ) {
             self.resolved_side = "right".to_owned();
         }
         if self.mac_width < 320 || self.mac_width > 16_384 {
