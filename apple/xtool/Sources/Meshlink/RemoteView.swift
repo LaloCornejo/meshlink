@@ -24,7 +24,12 @@ struct RemoteView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
-                if let frame = model.frame {
+                if model.showsH264 {
+                    H264VideoView(videoLayer: model.videoLayer)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 8)
+                        .padding(.top, 8)
+                } else if let frame = model.frame {
                     Image(uiImage: frame)
                         .resizable()
                         .scaledToFit()

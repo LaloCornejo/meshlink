@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import MeshlinkKit
@@ -38,6 +39,8 @@ final class RemoteInputModel: ObservableObject {
     private let control: SealedChannel
     private let udp: UDPInputSender
     private let mediaKey: Data
+    private let h264Decoder = H264Decoder()
+    private let useH264: Bool
     private var mediaOpener: MediaOpener
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private var frameBuffer = Data()
@@ -62,6 +65,7 @@ final class RemoteInputModel: ObservableObject {
         self.control = remote.control
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
         self.mediaKey = remote.mediaKey
+        self.useH264 = remote.capabilities & 0b100 != 0
         self.mediaOpener = MediaOpener(key: remote.mediaKey)
         self.udp.onMedia = { [weak self] data in
             Task { @MainActor in
@@ -90,6 +94,7 @@ final class RemoteInputModel: ObservableObject {
         }
         ownsLease = false
         frame = nil
+        h264Decoder.reset()
         frameBuffer.removeAll()
         Task {
             try? await control.send(try WireCodec.encode(VideoStopOut()))
@@ -176,15 +181,19 @@ final class RemoteInputModel: ObservableObject {
         lastFrameAt = Date()
         frameCounter = 0
         frameIntervalTotal = 0
+        let codec = useH264 ? "h264" : "mjpeg"
         Task {
             try? await control.send(
-                try WireCodec.encode(VideoStartOut(fps: 15, quality: quality, codec: "mjpeg"))
+                try WireCodec.encode(VideoStartOut(fps: 15, quality: quality, codec: codec))
             )
         }
     }
 
+    var showsH264: Bool { useH264 }
+    var videoLayer: AVSampleBufferDisplayLayer { h264Decoder.layer }
+
     private func ingestMedia(_ data: Data) {
-        guard let (header, payload) = try? mediaOpener.open(data), header.kind == 0 else {
+        guard let (header, payload) = try? mediaOpener.open(data) else {
             return
         }
         if !hasFrameTimestamp || header.timestampMS != frameTimestamp {
@@ -197,8 +206,12 @@ final class RemoteInputModel: ObservableObject {
             frameBuffer.removeAll()
             return
         }
-        if header.flags & 2 != 0, let image = UIImage(data: frameBuffer) {
-            frame = image
+        if header.flags & 2 != 0 {
+            if header.kind == 1 {
+                h264Decoder.decode(frameBuffer, timestampMS: frameTimestamp)
+            } else if let image = UIImage(data: frameBuffer) {
+                frame = image
+            }
             frameBuffer.removeAll(keepingCapacity: true)
             let now = Date()
             let interval = now.timeIntervalSince(lastFrameAt)

@@ -115,7 +115,8 @@ final class SessionController: ObservableObject {
                 peer: peer,
                 control: sealed,
                 inputKey: keys.inputClientToServer,
-                mediaKey: keys.mediaServerToClient
+                mediaKey: keys.mediaServerToClient,
+                capabilities: hello.capabilities
             )
             state = .authenticated(milliseconds: 0)
             appendLog("Authenticated with \(peer.name)")
@@ -153,4 +154,5 @@ struct RemoteSession {
     let control: SealedChannel
     let inputKey: Data
     let mediaKey: Data
+    let capabilities: UInt32
 }

@@ -97,7 +97,7 @@ final class TargetSession: @unchecked Sendable {
     var onAuthenticated: ((StoredPeer, Data) -> Void)?
     var onClosed: ((StoredPeer) -> Void)?
     var onLease: ((Bool) -> Void)?
-    var onVideoStart: ((UInt8, UInt8, Data) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, String, Data) -> Void)?
     var onVideoStop: (() -> Void)?
 
     init(
@@ -194,7 +194,7 @@ final class TargetSession: @unchecked Sendable {
                 proto: 1,
                 deviceID: targetID,
                 name: targetName,
-                capabilities: 0b11,
+                capabilities: 0b111,
                 identity: target.bytes.base64EncodedString()
             )
         )
@@ -344,8 +344,13 @@ final class TargetSession: @unchecked Sendable {
                     )
                     continue
                 }
-                if video.codec == nil || video.codec == "mjpeg", let mediaKey {
-                    onVideoStart?(video.fps, video.quality, mediaKey)
+                if let mediaKey {
+                    onVideoStart?(
+                        video.fps,
+                        video.quality,
+                        video.codec ?? "mjpeg",
+                        mediaKey
+                    )
                 }
             case "video_stop":
                 _ = try? Wire.decode(InVideoStop.self, from: data)
@@ -554,7 +559,7 @@ final class TargetServer {
     var onState: ((TargetState) -> Void)?
     var onSessions: ((Set<String>) -> Void)?
     var onLease: ((Bool) -> Void)?
-    var onVideoStart: ((UInt8, UInt8, Data) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, String, Data) -> Void)?
     var onVideoStop: (() -> Void)?
     private var inboundLeaseActive = false
 
@@ -674,9 +679,9 @@ final class TargetServer {
                 self?.leaseChanged(active)
             }
         }
-        session.onVideoStart = { [weak self] fps, quality, key in
+        session.onVideoStart = { [weak self] fps, quality, codec, key in
             Task { @MainActor in
-                self?.startVideo(fps: fps, quality: quality, key: key)
+                self?.startVideo(fps: fps, quality: quality, codec: codec, key: key)
             }
         }
         session.onVideoStop = { [weak self] in
@@ -689,11 +694,11 @@ final class TargetServer {
         }
     }
 
-    private func startVideo(fps: UInt8, quality: UInt8, key: Data) {
+    private func startVideo(fps: UInt8, quality: UInt8, codec: String, key: Data) {
         guard let udp else { return }
         videoSender?.stop()
         let sender = ScreenSender(udp: udp, key: key)
-        sender.start(fps: fps, quality: quality)
+        sender.start(fps: fps, quality: quality, codec: codec)
         videoSender = sender
         targetLog.info("screen stream started")
     }

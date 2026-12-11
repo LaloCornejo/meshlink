@@ -13,6 +13,7 @@ final class MediaSealer {
         sequence: UInt32,
         timestampMS: UInt32,
         flags: UInt8,
+        kind: UInt8 = 0,
         payload: Data
     ) -> Data? {
         guard payload.count <= 1_200 else { return nil }
@@ -20,7 +21,7 @@ final class MediaSealer {
         header[0] = 0x44
         header[1] = 0x4D
         header[2] = 1
-        header[3] = 0
+        header[3] = kind
         header[4] = 1
         header[5] = flags
         write(sequence, into: &header, at: 6)
