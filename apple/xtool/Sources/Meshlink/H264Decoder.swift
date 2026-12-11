@@ -9,6 +9,10 @@ final class H264Decoder {
     private var format: CMVideoFormatDescription?
     private var sps: Data?
     private var pps: Data?
+    private var firstTimestamp: UInt32?
+    private var cachedFormat: CMVideoFormatDescription?
+    private var cachedSPS: Data?
+    private var cachedPPS: Data?
 
     init() {
         layer.videoGravity = .resizeAspect
@@ -19,6 +23,10 @@ final class H264Decoder {
         format = nil
         sps = nil
         pps = nil
+        firstTimestamp = nil
+        cachedFormat = nil
+        cachedSPS = nil
+        cachedPPS = nil
         layer.flush()
     }
 
@@ -29,9 +37,13 @@ final class H264Decoder {
             if type == 7 { sps = nal }
             if type == 8 { pps = nal }
         }
-        guard let sps, let pps, let format = Self.makeFormat(sps: sps, pps: pps) else {
-            return
+        guard let sps, let pps else { return }
+        if cachedFormat == nil || cachedSPS != sps || cachedPPS != pps {
+            cachedFormat = Self.makeFormat(sps: sps, pps: pps)
+            cachedSPS = sps
+            cachedPPS = pps
         }
+        guard let format = cachedFormat else { return }
         self.format = format
 
         var avcc = Data()
@@ -70,9 +82,13 @@ final class H264Decoder {
         }
 
         var sample: CMSampleBuffer?
+        if firstTimestamp == nil || timestampMS < firstTimestamp! {
+            firstTimestamp = timestampMS
+        }
+        let delta = timestampMS &- (firstTimestamp ?? timestampMS)
         var timing = CMSampleTimingInfo(
             duration: .invalid,
-            presentationTimeStamp: CMTime(value: Int64(timestampMS), timescale: 1_000),
+            presentationTimeStamp: CMTime(value: Int64(delta), timescale: 1_000),
             decodeTimeStamp: .invalid
         )
         var size = avcc.count
@@ -92,6 +108,12 @@ final class H264Decoder {
         if layer.status == .failed {
             layer.flush()
         }
+        CMSetAttachment(
+            sample,
+            key: kCMSampleAttachmentKey_DisplayImmediately,
+            value: kCFBooleanTrue,
+            attachmentMode: kCMAttachmentMode_ShouldNotPropagate
+        )
         layer.enqueue(sample)
     }
 
