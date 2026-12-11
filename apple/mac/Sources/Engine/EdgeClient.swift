@@ -97,10 +97,12 @@ final class EdgeClient {
 
     private(set) var state: State = .idle
     var onState: ((State) -> Void)?
+    var onDisplays: (([TargetDisplay]) -> Void)?
 
     private let target: TargetRecord
     private let identity: Identity
     private let side: ScreenEdge
+    private let display: UInt8
     private var control: ControlChannel?
     private var sealed: ClientSealedChannel?
     private var udp: EdgeUDPSender?
@@ -114,10 +116,11 @@ final class EdgeClient {
     private var moveCount = 0
     private var cursorHidden = false
 
-    init(target: TargetRecord, identity: Identity, side: ScreenEdge) {
+    init(target: TargetRecord, identity: Identity, side: ScreenEdge, display: UInt8 = 0) {
         self.target = target
         self.identity = identity
         self.side = side
+        self.display = display
     }
 
     func start() {
@@ -268,6 +271,24 @@ final class EdgeClient {
 
             setState(.live)
             edgeLog.info("edge live with \(self.target.name, privacy: .public)")
+
+            Task { [weak self] in
+                do {
+                    try await sealed.send(try Wire.encode(OutDisplayListRequest()))
+                    let displayData = try await sealed.receive()
+                    guard
+                        Wire.tag(in: displayData) == "display_list",
+                        let list = try? Wire.decode(InDisplayList.self, from: displayData)
+                    else {
+                        return
+                    }
+                    await MainActor.run {
+                        self?.onDisplays?(list.displays)
+                    }
+                } catch {
+                    // A target that predates the display list simply times out.
+                }
+            }
         } catch {
             edgeLog.error("edge failed: \(error.localizedDescription, privacy: .public)")
             fail(error.localizedDescription)
@@ -281,7 +302,7 @@ final class EdgeClient {
             case .enter(let x, let y):
                 cursorX = normalized(x)
                 cursorY = normalized(y)
-                udp.sendMove(display: 0, x: cursorX, y: cursorY)
+                udp.sendMove(display: display, x: cursorX, y: cursorY)
                 if !cursorHidden {
                     CGDisplayHideCursor(CGMainDisplayID())
                     cursorHidden = true
@@ -290,7 +311,7 @@ final class EdgeClient {
             case .move(let x, let y):
                 cursorX = normalized(x)
                 cursorY = normalized(y)
-                udp.sendMove(display: 0, x: cursorX, y: cursorY)
+                udp.sendMove(display: display, x: cursorX, y: cursorY)
                 moveCount += 1
             case .button(let button, let down):
                 if down {
@@ -303,7 +324,7 @@ final class EdgeClient {
                         OutButton(
                             button: UInt8(button),
                             down: down,
-                            display: 0,
+                            display: UInt32(display),
                             x: cursorX,
                             y: cursorY
                         )
@@ -311,7 +332,7 @@ final class EdgeClient {
                 )
             case .scroll(let dx, let dy):
                 try await sealed.send(
-                    try Wire.encode(OutScroll(display: 0, dx: dx, dy: dy))
+                    try Wire.encode(OutScroll(display: UInt32(display), dx: dx, dy: dy))
                 )
             case .key(let usage, let down):
                 if down {
@@ -344,7 +365,7 @@ final class EdgeClient {
                     OutButton(
                         button: UInt8(button),
                         down: false,
-                        display: 0,
+                        display: UInt32(display),
                         x: cursorX,
                         y: cursorY
                     )

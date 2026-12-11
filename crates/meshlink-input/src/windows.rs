@@ -8,6 +8,12 @@
 use std::mem::size_of;
 use std::sync::OnceLock;
 
+use ::windows::core::BOOL;
+use ::windows::Win32::Foundation::RECT;
+use ::windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+};
+
 use ::windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
@@ -20,8 +26,8 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_WHEEL, MOUSEINPUT, MOUSE_EVENT_FLAGS, VIRTUAL_KEY,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetSystemMetrics, MONITORINFOF_PRIMARY, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 use meshlink_proto::{ButtonEvent, DisplayInfo, KeyEvent, ScrollEvent, TextEvent};
 
@@ -34,22 +40,69 @@ pub fn accessibility_trusted() -> bool {
 /// No-op on Windows.
 pub fn open_accessibility_settings() {}
 
-/// The primary display.
+/// All active displays, primary first.
 #[must_use]
 #[allow(clippy::cast_sign_loss)]
 pub fn displays() -> Vec<DisplayInfo> {
-    let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1) as u32;
-    let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1) as u32;
-    vec![DisplayInfo {
-        id: 0,
-        name: "Primary Display".to_owned(),
-        x: 0,
-        y: 0,
-        width,
-        height,
-        scale: 1.0,
-        primary: true,
-    }]
+    unsafe extern "system" fn collect(
+        monitor: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let list = unsafe { &mut *(data.0 as *mut Vec<DisplayInfo>) };
+        let mut info = MONITORINFO::default();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if unsafe { GetMonitorInfoW(monitor, &mut info) }.as_bool() {
+            list.push(DisplayInfo {
+                id: 0,
+                name: String::new(),
+                x: info.rcMonitor.left,
+                y: info.rcMonitor.top,
+                width: (info.rcMonitor.right - info.rcMonitor.left).max(1) as u32,
+                height: (info.rcMonitor.bottom - info.rcMonitor.top).max(1) as u32,
+                scale: 1.0,
+                primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
+            });
+        }
+        BOOL(1)
+    }
+
+    let mut list: Vec<DisplayInfo> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM((&mut list as *mut Vec<DisplayInfo>) as isize),
+        );
+    }
+
+    if list.is_empty() {
+        let width = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1) as u32;
+        let height = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1) as u32;
+        list.push(DisplayInfo {
+            id: 0,
+            name: "Primary Display".to_owned(),
+            x: 0,
+            y: 0,
+            width,
+            height,
+            scale: 1.0,
+            primary: true,
+        });
+    }
+
+    list.sort_by_key(|display| (!display.primary, display.x, display.y));
+    for (index, display) in list.iter_mut().enumerate() {
+        display.id = index as u32;
+        display.name = if display.primary {
+            "Primary Display".to_owned()
+        } else {
+            format!("Display {}", index + 1)
+        };
+    }
+    list
 }
 
 /// Event sink. `SendInput` is thread-safe, so there is no shared state.

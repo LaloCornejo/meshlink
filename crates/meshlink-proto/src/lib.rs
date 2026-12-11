@@ -84,6 +84,7 @@ pub enum ControlMessage {
     LeaseGrant(LeaseGrant),
     LeaseRelease(LeaseRelease),
     DisplayList(DisplayList),
+    DisplayListRequest,
     Key(KeyEvent),
     Button(ButtonEvent),
     Scroll(ScrollEvent),

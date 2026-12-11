@@ -241,7 +241,8 @@ final class AppModel: ObservableObject {
     func target(for plate: Plate) -> TargetRecord? {
         let prefix = "target:"
         guard plate.id.hasPrefix(prefix) else { return nil }
-        let deviceID = String(plate.id.dropFirst(prefix.count))
+        let rest = plate.id.dropFirst(prefix.count)
+        let deviceID = String(rest.split(separator: ":").first ?? "")
         return targets.first { $0.deviceID == deviceID }
     }
 
@@ -266,7 +267,16 @@ final class AppModel: ObservableObject {
 
         stopEdge()
         edgeNotice = nil
-        let client = EdgeClient(target: record, identity: identity, side: side)
+        let displayIndex = UInt8(plate.id.split(separator: ":").last.flatMap { UInt8($0) } ?? 0)
+        let client = EdgeClient(
+            target: record,
+            identity: identity,
+            side: side,
+            display: displayIndex
+        )
+        client.onDisplays = { [weak self] displays in
+            self?.applyDisplays(displays, for: record)
+        }
         client.onState = { [weak self] state in
             guard let self else { return }
             self.edgeState = state
@@ -342,10 +352,10 @@ final class AppModel: ObservableObject {
         targets = TargetStore.load()
         for target in targets {
             let id = "target:\(target.deviceID)"
-            if let index = plates.firstIndex(where: { $0.id == id }) {
-                plates[index].name = target.name
-                plates[index].address = target.url
-            } else {
+            let hasDisplays = plates.contains {
+                $0.id == id || $0.id.hasPrefix(id + ":")
+            }
+            if !hasDisplays {
                 let x = (plates.map { $0.frame.maxX }.max() ?? 0) + Double(Layout.gap)
                 plates.append(
                     Plate(
@@ -363,6 +373,10 @@ final class AppModel: ObservableObject {
                     )
                 )
             }
+            if let index = plates.firstIndex(where: { $0.id == id }) {
+                plates[index].name = target.name
+                plates[index].address = target.url
+            }
         }
         let names = Set(targets.map(\.name))
         for index in plates.indices.reversed() where plates[index].id.hasPrefix("peer:") {
@@ -372,6 +386,51 @@ final class AppModel: ObservableObject {
                 plates.remove(at: index)
             }
         }
+    }
+
+    private func applyDisplays(_ displays: [TargetDisplay], for target: TargetRecord) {
+        guard !displays.isEmpty else { return }
+        let targetPrefix = "target:\(target.deviceID)"
+        let existing = plates.filter {
+            $0.id == targetPrefix || $0.id.hasPrefix(targetPrefix + ":")
+        }
+        guard let base = existing.first else { return }
+        let baseX = base.x
+        let baseY = base.y
+        let active = edgeState == .live || edgeState == .connecting
+        let minX = displays.map(\.x).min() ?? 0
+        let firstSelected = selectedID
+
+        plates.removeAll {
+            $0.id == targetPrefix || $0.id.hasPrefix(targetPrefix + ":")
+        }
+
+        for (index, display) in displays.sorted(by: { $0.x < $1.x }).enumerated() {
+            let id = index == 0 ? targetPrefix : "\(targetPrefix):\(index)"
+            let x = baseX + Double(display.x - minX) * Double(Layout.scale)
+            plates.append(
+                Plate(
+                    id: id,
+                    name: displays.count > 1
+                        ? "\(target.name) · \(display.name)"
+                        : target.name,
+                    platform: .inferred(from: target.name),
+                    screenWidth: Int(display.width),
+                    screenHeight: Int(display.height),
+                    x: x,
+                    y: baseY,
+                    online: active,
+                    carriesPointer: true,
+                    carriesKeyboard: true,
+                    address: target.url
+                )
+            )
+        }
+        if let firstSelected,
+           !plates.contains(where: { $0.id == firstSelected }) {
+            selectedID = targetPrefix
+        }
+        save()
     }
 
     private func targetNames() -> Set<String> {

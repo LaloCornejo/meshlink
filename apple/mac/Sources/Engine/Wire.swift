@@ -417,3 +417,25 @@ struct OutScroll: Encodable {
     let dx: Int32
     let dy: Int32
 }
+
+
+// MARK: - Displays
+
+struct OutDisplayListRequest: Encodable {
+    let t = "display_list_request"
+}
+
+struct InDisplayList: Decodable {
+    let displays: [TargetDisplay]
+}
+
+struct TargetDisplay: Decodable, Equatable, Identifiable {
+    let id: UInt32
+    let name: String
+    let x: Int32
+    let y: Int32
+    let width: UInt32
+    let height: UInt32
+    let scale: Float
+    let primary: Bool
+}

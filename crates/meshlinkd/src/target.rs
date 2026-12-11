@@ -22,9 +22,9 @@ use meshlink_net::input::InputOpener;
 use meshlink_net::media::MediaSealer;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
-    AuthChallenge, AuthOk, ClipboardData, ControlMessage, ErrorMsg, FileAccept, FileDone, HelloOk,
-    InputKind, LeaseGrant, MediaHeader, Pong, MAX_MEDIA_FRAGMENT, MEDIA_FLAG_LAST,
-    PROTOCOL_VERSION,
+    AuthChallenge, AuthOk, ClipboardData, ControlMessage, DisplayList, ErrorMsg, FileAccept,
+    FileDone, HelloOk, InputKind, LeaseGrant, MediaHeader, Pong, MAX_MEDIA_FRAGMENT,
+    MEDIA_FLAG_LAST, PROTOCOL_VERSION,
 };
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -288,6 +288,13 @@ where
             Ok(ControlMessage::Ping(ping)) => {
                 control
                     .send(&ControlMessage::Pong(Pong { ts_ms: ping.ts_ms }))
+                    .await?;
+            }
+            Ok(ControlMessage::DisplayListRequest) => {
+                control
+                    .send(&ControlMessage::DisplayList(DisplayList {
+                        displays: meshlink_input::displays(),
+                    }))
                     .await?;
             }
             Ok(ControlMessage::LeaseRequest(request)) => {
