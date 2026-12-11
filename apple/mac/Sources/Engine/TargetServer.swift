@@ -90,9 +90,11 @@ final class TargetSession: @unchecked Sendable {
     private var transfers: [UInt64: FileTransfer] = [:]
     private var authenticatedPeer: StoredPeer?
     private var notified = false
+    private var holdsLease = false
 
     var onAuthenticated: ((StoredPeer, Data) -> Void)?
     var onClosed: ((StoredPeer) -> Void)?
+    var onLease: ((Bool) -> Void)?
 
     init(
         connection: WebSocketConnection,
@@ -138,6 +140,10 @@ final class TargetSession: @unchecked Sendable {
             lease.release(peer: authenticatedPeer.deviceID)
             input.deactivate(peer: authenticatedPeer.deviceID)
             injector.releaseAll()
+            if holdsLease {
+                holdsLease = false
+                onLease?(false)
+            }
             onClosed?(authenticatedPeer)
         }
         connection.close()
@@ -267,6 +273,10 @@ final class TargetSession: @unchecked Sendable {
                     if let inputKey {
                         input.activate(peer: peerID, key: inputKey)
                     }
+                    if !holdsLease {
+                        holdsLease = true
+                        onLease?(true)
+                    }
                     try await sendSealed(
                         OutLeaseGrant(
                             lease: request.lease,
@@ -290,6 +300,10 @@ final class TargetSession: @unchecked Sendable {
                 lease.release(peer: peerID, lease: release.lease)
                 input.deactivate(peer: peerID)
                 injector.releaseAll()
+                if holdsLease {
+                    holdsLease = false
+                    onLease?(false)
+                }
             case "key":
                 guard owned else { continue }
                 let key = try Wire.decode(InKey.self, from: data)
@@ -460,6 +474,8 @@ final class TargetServer {
     private(set) var state: TargetState = .stopped
     var onState: ((TargetState) -> Void)?
     var onSessions: ((Set<String>) -> Void)?
+    var onLease: ((Bool) -> Void)?
+    private var inboundLeaseActive = false
 
     private let identity: Identity
     private let injector = InputInjector()
@@ -477,6 +493,10 @@ final class TargetServer {
 
     init(identity: Identity) {
         self.identity = identity
+    }
+
+    func setOutboundBlocked(_ blocked: Bool) {
+        lease.setBlocked(blocked)
     }
 
     func start() {
@@ -560,11 +580,29 @@ final class TargetServer {
                 self.sessions.removeValue(forKey: peer.deviceID)
                 self.input.deactivate(peer: peer.deviceID)
                 self.lease.release(peer: peer.deviceID)
+                self.leaseChanged(false)
                 self.onSessions?(Set(self.sessions.keys))
+            }
+        }
+        session.onLease = { [weak self] active in
+            Task { @MainActor in
+                self?.leaseChanged(active)
             }
         }
         Task {
             await session.run()
+        }
+    }
+
+    private func leaseChanged(_ active: Bool) {
+        if active {
+            if !inboundLeaseActive {
+                inboundLeaseActive = true
+                onLease?(true)
+            }
+        } else if inboundLeaseActive {
+            inboundLeaseActive = false
+            onLease?(false)
         }
     }
 
@@ -582,6 +620,7 @@ final class TargetServer {
             input.deactivate(peer: expired.peer)
             sessions[expired.peer]?.revoke(lease: expired.lease)
             injector.releaseAll()
+            leaseChanged(false)
             targetLog.info("input lease expired")
         }
 
@@ -599,6 +638,7 @@ final class TargetServer {
         if let revoked = lease.revoke() {
             input.deactivate(peer: revoked.peer)
             sessions[revoked.peer]?.revoke(lease: revoked.lease)
+            leaseChanged(false)
             targetLog.info("home reclaimed the pointer")
         }
         injector.releaseAll()

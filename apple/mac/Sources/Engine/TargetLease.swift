@@ -26,10 +26,20 @@ final class TargetLease: @unchecked Sendable {
     private let ttl: TimeInterval = 2
     private var owner: Owner?
     private var revoked: Revoked?
+    private var blocked = false
+
+    func setBlocked(_ blocked: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.blocked = blocked
+    }
 
     func request(peer: String, lease: UInt64) -> Decision {
         lock.lock()
         defer { lock.unlock() }
+        if blocked {
+            return .denied(owner: "local")
+        }
         let now = Date()
         if let revoked,
            revoked.until > now,

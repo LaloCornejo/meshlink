@@ -126,3 +126,71 @@ pub fn load_target() -> Result<TargetRecord> {
         .with_context(|| format!("read {}; run pair-client first", path.display()))?;
     Ok(serde_json::from_slice(&bytes)?)
 }
+
+/// How long a pointer session marker stays valid without a renewal.
+const POINTER_TTL_MS: u64 = 2_500;
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| {
+            u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// Claim the local pointer for `inbound` or `outbound` control.
+///
+/// The marker is created atomically, so the target and the edge process on
+/// the same machine cannot both hold the pointer at the same time.
+pub fn try_claim_pointer(role: &str) -> bool {
+    use std::io::Write as _;
+    let Ok(dir) = data_dir() else {
+        return false;
+    };
+    let path = dir.join("pointer-session");
+    let now = now_ms();
+    let expiry = now + POINTER_TTL_MS;
+    let pid = std::process::id();
+    for _ in 0..2 {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                let _ = write!(file, "{role} {pid} {expiry}");
+                return true;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let content = fs::read_to_string(&path).unwrap_or_default();
+                let mut parts = content.split_whitespace();
+                let old_role = parts.next().unwrap_or_default();
+                let old_expiry: u64 = parts
+                    .nth(1)
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0);
+                if old_expiry > now {
+                    if old_role == role {
+                        return fs::write(&path, format!("{role} {pid} {expiry}")).is_ok();
+                    }
+                    return false;
+                }
+                let _ = fs::remove_file(&path);
+            }
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Release the marker only when this role still owns it.
+pub fn release_pointer(role: &str) {
+    let Ok(dir) = data_dir() else {
+        return;
+    };
+    let path = dir.join("pointer-session");
+    let content = fs::read_to_string(&path).unwrap_or_default();
+    if content.split_whitespace().next() == Some(role) {
+        let _ = fs::remove_file(&path);
+    }
+}

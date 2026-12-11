@@ -98,6 +98,7 @@ final class EdgeClient {
     private(set) var state: State = .idle
     var onState: ((State) -> Void)?
     var onDisplays: (([TargetDisplay]) -> Void)?
+    var onLease: ((Bool) -> Void)?
 
     private let target: TargetRecord
     private let identity: Identity
@@ -149,7 +150,7 @@ final class EdgeClient {
         controlTask = nil
         renewalTask?.cancel()
         renewalTask = nil
-        ownsLease = false
+        setOwning(false)
         awaitingLease = false
         pendingEnter = nil
         continuation?.finish()
@@ -357,7 +358,7 @@ final class EdgeClient {
                     try await releaseAll(sealed)
                     try await sealed.send(try Wire.encode(OutLeaseRelease(lease: lease)))
                 }
-                ownsLease = false
+                setOwning(false)
                 awaitingLease = false
                 pendingEnter = nil
                 showCursor()
@@ -377,7 +378,7 @@ final class EdgeClient {
                 case "lease_grant":
                     let grant = try Wire.decode(ClientLeaseGrant.self, from: data)
                     guard grant.lease == lease else { continue }
-                    ownsLease = true
+                    setOwning(true)
                     awaitingLease = false
                     lastGrant = Date()
                     if !cursorHidden {
@@ -446,7 +447,7 @@ final class EdgeClient {
     }
 
     private func returnLocal(_ reason: String) {
-        ownsLease = false
+        setOwning(false)
         awaitingLease = false
         pendingEnter = nil
         pressedKeys.removeAll()
@@ -458,6 +459,12 @@ final class EdgeClient {
         CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
         installCapture()
         NSLog("meshlink edge returned local: %@", reason)
+    }
+
+    private func setOwning(_ owns: Bool) {
+        guard ownsLease != owns else { return }
+        ownsLease = owns
+        onLease?(owns)
     }
 
     private func releaseAll(_ sealed: ClientSealedChannel) async throws {

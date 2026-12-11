@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     private var target: TargetServer?
     private var edgeClient: EdgeClient?
     private var edgeSuppressed = false
+    private var remotePaused = false
     private var menuBar: MenuBarController?
 
     init() {
@@ -203,6 +204,9 @@ final class AppModel: ObservableObject {
         server.onSessions = { [weak self] ids in
             self?.onlinePeers = ids
         }
+        server.onLease = { [weak self] active in
+            self?.targetLeaseChanged(active)
+        }
         server.start()
         target = server
     }
@@ -258,6 +262,7 @@ final class AppModel: ObservableObject {
     }
 
     func startEdge(for plate: Plate) {
+        guard !remotePaused else { return }
         guard let record = target(for: plate), let identity else { return }
         edgeSuppressed = false
         guard let side = edgeSide(for: plate) else {
@@ -276,6 +281,9 @@ final class AppModel: ObservableObject {
         )
         client.onDisplays = { [weak self] displays in
             self?.applyDisplays(displays, for: record)
+        }
+        client.onLease = { [weak self] active in
+            self?.edgeLeaseChanged(active)
         }
         client.onState = { [weak self] state in
             guard let self else { return }
@@ -324,8 +332,30 @@ final class AppModel: ObservableObject {
         edgeState = .idle
     }
 
+    private func targetLeaseChanged(_ active: Bool) {
+        if active {
+            remotePaused = true
+            if edgeClient != nil {
+                edgeClient?.stop()
+                edgeClient = nil
+                if let edgePlateID {
+                    setPlateOnline(edgePlateID, false)
+                }
+                edgePlateID = nil
+                edgeState = .idle
+            }
+        } else {
+            remotePaused = false
+            autoStartEdgeIfNeeded()
+        }
+    }
+
+    private func edgeLeaseChanged(_ active: Bool) {
+        target?.setOutboundBlocked(active)
+    }
+
     private func autoStartEdgeIfNeeded() {
-        guard !edgeSuppressed, edgeClient == nil, accessibility else { return }
+        guard !edgeSuppressed, !remotePaused, edgeClient == nil, accessibility else { return }
         guard
             let plate = plates.first(where: {
                 target(for: $0) != nil && edgeSide(for: $0) != nil

@@ -23,7 +23,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 use url::Url;
 
-use crate::store::{load_or_create_identity, load_target, TargetRecord};
+use crate::store::{self, load_or_create_identity, load_target, TargetRecord};
 
 type ClientSink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
 type ClientStream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
@@ -115,6 +115,11 @@ pub async fn run(side_name: &str) -> Result<()> {
                         lease_id = u64::from(now_ms());
                         pending_enter = Some((x, y));
                         owns = false;
+                        if !store::try_claim_pointer("outbound") {
+                            meshlink_input::cancel_edge_capture();
+                            println!("pointer stays local: this device is under remote control");
+                            continue;
+                        }
                         control
                             .send(&ControlMessage::LeaseRequest(LeaseRequest { lease: lease_id }))
                             .await?;
@@ -193,12 +198,23 @@ pub async fn run(side_name: &str) -> Result<()> {
                             owns = false;
                             pending_enter = None;
                         }
+                        store::release_pointer("outbound");
                     }
                 }
             }
             message = control.recv() => {
                 match message {
                     Ok(ControlMessage::LeaseGrant(LeaseGrant { lease, .. })) if lease == lease_id => {
+                        if !store::try_claim_pointer("outbound") {
+                            control
+                                .send(&ControlMessage::LeaseRelease(LeaseRelease { lease }))
+                                .await?;
+                            owns = false;
+                            pending_enter = None;
+                            meshlink_input::cancel_edge_capture();
+                            println!("pointer stays local: this device is under remote control");
+                            continue;
+                        }
                         owns = true;
                         last_grant = Instant::now();
                         if let Some((enter_x, enter_y)) = pending_enter.take() {
@@ -209,6 +225,7 @@ pub async fn run(side_name: &str) -> Result<()> {
                     Ok(ControlMessage::LeaseDenied(LeaseDenied { lease, reason, .. })) if lease == lease_id => {
                         owns = false;
                         pending_enter = None;
+                        store::release_pointer("outbound");
                         meshlink_input::cancel_edge_capture();
                         println!("edge lease denied: {reason}");
                     }
@@ -217,6 +234,7 @@ pub async fn run(side_name: &str) -> Result<()> {
                         pending_enter = None;
                         keys_down.clear();
                         buttons_down.clear();
+                        store::release_pointer("outbound");
                         meshlink_input::cancel_edge_capture();
                         println!("edge lease revoked: {reason}");
                     }
@@ -236,6 +254,7 @@ pub async fn run(side_name: &str) -> Result<()> {
                         owns = false;
                         keys_down.clear();
                         buttons_down.clear();
+                        store::release_pointer("outbound");
                         meshlink_input::cancel_edge_capture();
                         println!("edge lease expired");
                     } else {

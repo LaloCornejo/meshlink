@@ -39,6 +39,14 @@ final class RemoteInputModel: ObservableObject {
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private var hardwareModifiers: Set<UInt16> = []
     private var keepalive: Task<Void, Never>?
+    private var reader: Task<Void, Never>?
+    private var leaseTask: Task<Void, Never>?
+    private var lease: UInt64 = 0
+    private var ownsLease = false
+    private var lastGrant = Date()
+    private var inbox: AsyncStream<String>!
+    private var inboxIterator: AsyncStream<String>.Iterator!
+    private var inboxContinuation: AsyncStream<String>.Continuation!
 
     init(remote: RemoteSession) {
         self.peer = remote.peer
@@ -46,13 +54,98 @@ final class RemoteInputModel: ObservableObject {
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
         self.udp.start()
         self.feedback.prepare()
+        let (stream, continuation) = AsyncStream<String>.makeStream()
+        inbox = stream
+        inboxIterator = stream.makeIterator()
+        inboxContinuation = continuation
         startKeepalive()
+        startLease()
     }
 
     func stop() {
         keepalive?.cancel()
         keepalive = nil
+        reader?.cancel()
+        reader = nil
+        leaseTask?.cancel()
+        leaseTask = nil
+        if ownsLease, lease != 0 {
+            let ending = lease
+            Task {
+                try? await control.send(try WireCodec.encode(LeaseReleaseOut(lease: ending)))
+            }
+        }
+        ownsLease = false
+        inboxContinuation?.finish()
+        inboxContinuation = nil
         udp.stop()
+    }
+
+    private func startLease() {
+        lease = UInt64(Date().timeIntervalSince1970 * 1000)
+        lastGrant = Date()
+        reader = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                do {
+                    let text = try await self.control.receive()
+                    guard let envelope = try? WireCodec.decode(Envelope.self, from: text) else {
+                        continue
+                    }
+                    switch envelope.t {
+                    case "lease_grant":
+                        let grant = try WireCodec.decode(LeaseGrantIn.self, from: text)
+                        guard grant.lease == self.lease else { continue }
+                        self.ownsLease = true
+                        self.lastGrant = Date()
+                        if self.notice?.contains("pointer") == true {
+                            self.notice = nil
+                        }
+                    case "lease_denied":
+                        let denied = try WireCodec.decode(LeaseDeniedIn.self, from: text)
+                        guard denied.lease == self.lease else { continue }
+                        self.lostLease()
+                        self.notice = "Another device is using the pointer."
+                    case "lease_revoke":
+                        let revoke = try WireCodec.decode(LeaseRevokeIn.self, from: text)
+                        guard revoke.lease == self.lease else { continue }
+                        self.lostLease()
+                        self.notice = "The pointer returned to the computer."
+                    default:
+                        self.inboxContinuation.yield(text)
+                    }
+                } catch {
+                    self.connectionLost()
+                    return
+                }
+            }
+        }
+        leaseTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled, self.ownsLease else { continue }
+                if Date().timeIntervalSince(self.lastGrant) > 3 {
+                    self.lostLease()
+                    self.notice = "The pointer lease timed out."
+                    continue
+                }
+                try? await self.control.send(
+                    try WireCodec.encode(LeaseRequestOut(lease: self.lease))
+                )
+            }
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            try? await self.control.send(
+                try WireCodec.encode(LeaseRequestOut(lease: self.lease))
+            )
+        }
+    }
+
+    private func lostLease() {
+        ownsLease = false
+        armed.removeAll()
+        hardwareModifiers.removeAll()
     }
 
     private func startKeepalive() {
@@ -79,7 +172,7 @@ final class RemoteInputModel: ObservableObject {
     // MARK: Pointer
 
     func move(by delta: CGSize, in size: CGSize) {
-        guard size.width > 1, size.height > 1 else { return }
+        guard ownsLease, size.width > 1, size.height > 1 else { return }
         let sensitivity: CGFloat = 1.7
         cursor.x = min(max(cursor.x + delta.width / size.width * sensitivity, 0), 1)
         cursor.y = min(max(cursor.y + delta.height / size.height * sensitivity, 0), 1)
@@ -187,7 +280,7 @@ final class RemoteInputModel: ObservableObject {
     }
 
     private func send<T: Encodable>(_ value: T) {
-        guard let json = try? WireCodec.encode(value) else { return }
+        guard ownsLease, let json = try? WireCodec.encode(value) else { return }
         Task {
             do {
                 try await control.send(json)
@@ -202,7 +295,10 @@ final class RemoteInputModel: ObservableObject {
     }
 
     private func receive<T: Decodable>(_ type: T.Type) async throws -> T {
-        try WireCodec.decode(type, from: try await control.receive())
+        guard let text = await inboxIterator.next() else {
+            throw PairingError.badLink
+        }
+        return try WireCodec.decode(type, from: text)
     }
 
     private func setNotice(_ text: String) {

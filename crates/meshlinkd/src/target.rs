@@ -92,20 +92,24 @@ impl LeaseArbiter {
         self.owner.as_ref().is_some_and(|owner| owner.peer == peer)
     }
 
-    fn release(&mut self, peer: &str, lease: u64) {
+    fn release(&mut self, peer: &str, lease: u64) -> bool {
         if self
             .owner
             .as_ref()
             .is_some_and(|owner| owner.peer == peer && owner.lease == lease)
         {
             self.owner = None;
+            return true;
         }
+        false
     }
 
-    fn release_peer(&mut self, peer: &str) {
+    fn release_peer(&mut self, peer: &str) -> bool {
         if self.owner.as_ref().is_some_and(|owner| owner.peer == peer) {
             self.owner = None;
+            return true;
         }
+        false
     }
 
     fn revoke(&mut self) -> Option<LeaseOwner> {
@@ -182,6 +186,7 @@ pub async fn run(name: String, port: u16) -> Result<()> {
             if expired.is_some() {
                 *home_input.lock().expect("active input") = None;
                 home_injector.release_all();
+                crate::store::release_pointer("inbound");
                 println!("input lease expired");
             }
             let down = meshlink_input::home_shortcut_pressed();
@@ -190,6 +195,7 @@ pub async fn run(name: String, port: u16) -> Result<()> {
                 if revoked.is_some() {
                     *home_input.lock().expect("active input") = None;
                     home_injector.release_all();
+                    crate::store::release_pointer("inbound");
                     println!("home: input lease revoked");
                 }
                 meshlink_input::warp_cursor_home();
@@ -367,7 +373,10 @@ async fn handle(
         &last_source,
     )
     .await;
-    lease.lock().expect("lease").release_peer(&peer.device_id);
+    let was_owner = lease.lock().expect("lease").release_peer(&peer.device_id);
+    if was_owner {
+        crate::store::release_pointer("inbound");
+    }
     let mut input = active_input.lock().expect("active input");
     if input
         .as_ref()
@@ -462,6 +471,20 @@ where
                     .request(&peer.device_id, request.lease);
                 match decision {
                     LeaseDecision::Granted => {
+                        if !crate::store::try_claim_pointer("inbound") {
+                            lease
+                                .lock()
+                                .expect("lease")
+                                .release(&peer.device_id, request.lease);
+                            control
+                                .send(&ControlMessage::LeaseDenied(LeaseDenied {
+                                    lease: request.lease,
+                                    owner: "local".into(),
+                                    reason: "this device is controlling the other side".into(),
+                                }))
+                                .await?;
+                            continue;
+                        }
                         let fresh = {
                             let mut input = active_input.lock().expect("active input");
                             let current = input.as_ref().is_some_and(|active| {
@@ -499,10 +522,13 @@ where
                 }
             }
             Ok(ControlMessage::LeaseRelease(release)) => {
-                lease
+                let released = lease
                     .lock()
                     .expect("lease")
                     .release(&peer.device_id, release.lease);
+                if released {
+                    crate::store::release_pointer("inbound");
+                }
                 let mut input = active_input.lock().expect("active input");
                 if input.as_ref().is_some_and(|active| {
                     active.peer == peer.device_id && active.lease == release.lease

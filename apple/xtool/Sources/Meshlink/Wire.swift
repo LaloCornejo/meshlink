@@ -136,6 +136,39 @@ struct Envelope: Decodable {
     let t: String
 }
 
+struct LeaseRequestOut: Encodable {
+    let t = "lease_request"
+    let lease: UInt64
+}
+
+struct LeaseReleaseOut: Encodable {
+    let t = "lease_release"
+    let lease: UInt64
+}
+
+struct LeaseGrantIn: Decodable {
+    let lease: UInt64
+    let owner: String
+    let ttlMS: UInt32
+
+    enum CodingKeys: String, CodingKey {
+        case lease
+        case owner
+        case ttlMS = "ttl_ms"
+    }
+}
+
+struct LeaseDeniedIn: Decodable {
+    let lease: UInt64
+    let owner: String
+    let reason: String
+}
+
+struct LeaseRevokeIn: Decodable {
+    let lease: UInt64
+    let reason: String
+}
+
 enum WireCodec {
     static let encoder = JSONEncoder()
     static let decoder = JSONDecoder()

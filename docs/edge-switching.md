@@ -51,17 +51,39 @@ the layout, and the app runs the capture tap. `meshlinkd edge` is the Windows
 entry point.
 
 Flow: load identity and target, connect WebSocket, authenticate with the
-challenge/response, derive session keys, request a lease, then start capture.
+challenge/response, derive session keys, then start capture. The capture stays
+armed locally. It requests the pointer lease only when the pointer crosses the
+edge.
 
 The Windows shell writes `stop` and a newline to the edge process stdin to end a
 session. The loop releases held keys and buttons before it exits.
 
-### 2.3 Multiple controllers on one target
+### 2.3 Pointer ownership lease
 
-The target currently keeps one `InputOpener`. Change it to a map keyed by
-device id and try each opener for each UDP datagram. The first that authenticates
-wins and records the datagram source address for media. This lets the phone and
-the edge controller coexist.
+The target is the authority for its pointer. A controller requests a lease when
+its pointer crosses the edge. The target grants one owner at a time and gates
+pointer, button, scroll, and key injection on that owner. The lease carries a
+two-second TTL and the controller renews it while it owns the pointer.
+
+- A second controller is denied while a lease is live.
+- The target Home chord revokes the lease and returns its cursor to the center.
+- A revoked lease cannot be renewed with the same lease id for two seconds, so
+  the controller stops forwarding and shows its cursor.
+- On Windows, the target and the edge process share `pointer-session` in the app
+  data directory. The marker is created atomically, so the local edge cannot
+  start while the target is inbound, and the target denies inbound while the
+  local edge is outbound.
+- The Mac app enforces the same rule in-process: an inbound lease pauses the
+  outgoing edge, and an outgoing lease blocks new inbound leases.
+
+Home chords:
+
+| Device | Chord |
+|---|---|
+| Mac local | Control + Option + H |
+| Windows local | Control + Alt + Space |
+
+The phone controller also requests a lease for the lifetime of its session.
 
 ## 3. Layout
 
@@ -189,6 +211,8 @@ runs in the callback and reads a shared `Arc<Mutex<EdgeState>>`.
 | Type across the boundary | Keys land on the active machine only |
 | Cmd/Ctrl shortcuts | Stay on the active machine |
 | Phone connects while edge active | Lease arbitrates, no stuck keys |
+| Home on the target while remote | Target cursor returns local; controller shows its cursor |
+| Edge on a target with an inbound lease | Outbound request is denied; pointer stays local |
 | Edge controller killed | Target releases all input |
 | Secure input field on Mac | Lease releases, no capture |
 | Sleep and wake | Controllers reconnect |
