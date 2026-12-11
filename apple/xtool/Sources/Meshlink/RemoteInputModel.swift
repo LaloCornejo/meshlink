@@ -41,11 +41,8 @@ final class RemoteInputModel: ObservableObject {
     private let mediaKey: Data
     private let h264Decoder = H264Decoder()
     private let useH264: Bool
-    private var mediaOpener: MediaOpener
+    private let mediaPipeline: MediaPipeline
     private let feedback = UIImpactFeedbackGenerator(style: .light)
-    private var frameBuffer = Data()
-    private var frameTimestamp: UInt32 = 0
-    private var hasFrameTimestamp = false
     private var currentQuality: UInt8 = 55
     private var lastFrameAt = Date()
     private var lastVideoFrameAt = Date()
@@ -68,16 +65,20 @@ final class RemoteInputModel: ObservableObject {
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
         self.mediaKey = remote.mediaKey
         self.useH264 = remote.capabilities & 0b100 != 0
-        self.mediaOpener = MediaOpener(key: remote.mediaKey)
-        self.udp.onMedia = { [weak self] data in
-            Task { @MainActor in
-                self?.ingestMedia(data)
-            }
+        self.mediaPipeline = MediaPipeline(key: remote.mediaKey)
+        let pipeline = self.mediaPipeline
+        self.udp.onMedia = { data in
+            pipeline.ingest(data)
         }
         self.udp.start()
         self.feedback.prepare()
         self.h264Decoder.onNeedsRestart = { [weak self] in
             self?.restartVideoForRecovery()
+        }
+        self.mediaPipeline.onFrame = { [weak self] kind, timestamp, data in
+            Task { @MainActor in
+                self?.handleFrame(kind: kind, timestamp: timestamp, data: data)
+            }
         }
         startVideo(quality: 55)
         startVideoWatchdog()
@@ -103,7 +104,7 @@ final class RemoteInputModel: ObservableObject {
         ownsLease = false
         frame = nil
         h264Decoder.reset()
-        frameBuffer.removeAll()
+        mediaPipeline.reset()
         Task {
             try? await control.send(try WireCodec.encode(VideoStopOut()))
         }
@@ -183,10 +184,8 @@ final class RemoteInputModel: ObservableObject {
 
     private func startVideo(quality: UInt8) {
         currentQuality = quality
-        mediaOpener = MediaOpener(key: mediaKey)
+        mediaPipeline.reset()
         h264Decoder.reset()
-        frameBuffer.removeAll()
-        hasFrameTimestamp = false
         lastFrameAt = Date()
         lastVideoFrameAt = Date()
         frameCounter = 0
@@ -207,42 +206,26 @@ final class RemoteInputModel: ObservableObject {
     var showsH264: Bool { useH264 }
     var videoLayer: AVSampleBufferDisplayLayer { h264Decoder.layer }
 
-    private func ingestMedia(_ data: Data) {
-        guard let (header, payload) = try? mediaOpener.open(data) else {
-            return
+    private func handleFrame(kind: UInt8, timestamp: UInt32, data: Data) {
+        lastVideoFrameAt = Date()
+        if kind == 1 {
+            h264Decoder.decode(data, timestampMS: timestamp)
+        } else if let image = UIImage(data: data) {
+            frame = image
         }
-        if !hasFrameTimestamp || header.timestampMS != frameTimestamp {
-            frameBuffer.removeAll(keepingCapacity: true)
-            frameTimestamp = header.timestampMS
-            hasFrameTimestamp = true
-        }
-        frameBuffer.append(payload)
-        guard frameBuffer.count < 12_000_000 else {
-            frameBuffer.removeAll()
-            return
-        }
-        if header.flags & 2 != 0 {
-            lastVideoFrameAt = Date()
-            if header.kind == 1 {
-                h264Decoder.decode(frameBuffer, timestampMS: frameTimestamp)
-            } else if let image = UIImage(data: frameBuffer) {
-                frame = image
-            }
-            frameBuffer.removeAll(keepingCapacity: true)
-            let now = Date()
-            let interval = now.timeIntervalSince(lastFrameAt)
-            lastFrameAt = now
-            frameCounter += 1
-            frameIntervalTotal += interval
-            if frameCounter >= 30 {
-                let average = frameIntervalTotal / Double(frameCounter)
-                frameCounter = 0
-                frameIntervalTotal = 0
-                if average > 0.12, currentQuality > 25 {
-                    startVideo(quality: currentQuality - 10)
-                } else if average < 0.07, currentQuality < 70 {
-                    startVideo(quality: min(currentQuality + 5, 70))
-                }
+        let now = Date()
+        let interval = now.timeIntervalSince(lastFrameAt)
+        lastFrameAt = now
+        frameCounter += 1
+        frameIntervalTotal += interval
+        if frameCounter >= 30 {
+            let average = frameIntervalTotal / Double(frameCounter)
+            frameCounter = 0
+            frameIntervalTotal = 0
+            if average > 0.12, currentQuality > 25 {
+                startVideo(quality: currentQuality - 10)
+            } else if average < 0.07, currentQuality < 70 {
+                startVideo(quality: min(currentQuality + 5, 70))
             }
         }
     }
