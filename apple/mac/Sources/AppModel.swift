@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     @Published var edgeNotice: String?
     @Published var clipboardNotice: String?
     @Published var fileNotice: String?
+    @Published var screenOpen = false
+    @Published var screenFrame: NSImage?
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
@@ -304,6 +306,9 @@ final class AppModel: ObservableObject {
         client.onFile = { [weak self] message in
             self?.fileNotice = message
         }
+        client.onFrame = { [weak self] image in
+            self?.screenFrame = image
+        }
         client.onState = { [weak self] state in
             guard let self else { return }
             self.edgeState = state
@@ -311,11 +316,16 @@ final class AppModel: ObservableObject {
             case .live:
                 self.setPlateOnline(plate.id, true)
                 self.edgeNotice = nil
+                if self.screenOpen {
+                    self.edgeClient?.startScreen()
+                }
             case .failed(let message):
                 self.setPlateOnline(plate.id, false)
                 self.edgeNotice = message
+                self.closeScreen()
             case .idle:
                 self.setPlateOnline(plate.id, false)
+                self.closeScreen()
             case .connecting:
                 break
             }
@@ -348,6 +358,21 @@ final class AppModel: ObservableObject {
         edgeClient.sendClipboard()
     }
 
+    func openScreen() {
+        guard let edgeClient else {
+            edgeNotice = "Start edge control first."
+            return
+        }
+        screenOpen = true
+        edgeClient.startScreen()
+    }
+
+    func closeScreen() {
+        screenOpen = false
+        screenFrame = nil
+        edgeClient?.stopScreen()
+    }
+
     func sendFile() {
         guard let edgeClient else {
             fileNotice = "Start edge control first."
@@ -373,6 +398,7 @@ final class AppModel: ObservableObject {
 
     func stopEdge() {
         edgeSuppressed = true
+        closeScreen()
         edgeClient?.stop()
         edgeClient = nil
         if let edgePlateID {
@@ -386,6 +412,7 @@ final class AppModel: ObservableObject {
         if active {
             remotePaused = true
             edgeNotice = "The paired computer has the pointer. Press Control-Option-H to reclaim it."
+            closeScreen()
             if edgeClient != nil {
                 edgeClient?.stop()
                 edgeClient = nil

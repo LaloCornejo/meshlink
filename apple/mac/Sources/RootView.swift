@@ -61,6 +61,61 @@ struct RootView: View {
                 }
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            if model.screenOpen {
+                RemoteScreenPanel(image: model.screenFrame) {
+                    model.closeScreen()
+                }
+                .padding(24)
+            }
+        }
+    }
+}
+
+struct RemoteScreenPanel: View {
+    let image: NSImage?
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                MicroLabel("Remote screen")
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 640, height: 360)
+                    .background(Color.black)
+            } else {
+                Text("Start edge control and take the pointer to see the PC screen.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.faint)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 640, height: 360)
+                    .background(Color.black)
+            }
+        }
+        .frame(width: 640)
+        .background(Theme.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 30, y: 14)
     }
 }
 

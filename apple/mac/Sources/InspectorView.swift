@@ -77,6 +77,25 @@ struct InspectorView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 5)
                     }
+
+                    Hairline()
+                        .padding(.vertical, 20)
+
+                    MicroLabel("Screen")
+                    edgeButton(model.screenOpen ? "Hide screen" : "Show screen", filled: false) {
+                        if model.screenOpen {
+                            model.closeScreen()
+                        } else {
+                            model.openScreen()
+                        }
+                    }
+                    .padding(.top, 9)
+                    if model.edgeState != .live {
+                        Text("Start edge control first.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.faint)
+                            .padding(.top, 5)
+                    }
                 }
 
                 Hairline()

@@ -51,6 +51,7 @@ final class EdgeUDPSender: @unchecked Sendable {
     private let queue = DispatchQueue(label: "meshlink.edge.udp")
     private let lock = NSLock()
     private var sequence: UInt32 = 0
+    var onMedia: ((Data) -> Void)?
 
     init(host: String, key: Data) {
         sealer = InputDatagramSealer(key: key)
@@ -63,6 +64,19 @@ final class EdgeUDPSender: @unchecked Sendable {
 
     func start() {
         connection.start(queue: queue)
+        receive()
+    }
+
+    private func receive() {
+        connection.receiveMessage { [weak self] data, _, _, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                self.onMedia?(data)
+            }
+            if error == nil {
+                self.receive()
+            }
+        }
     }
 
     func stop() {
@@ -103,6 +117,7 @@ final class EdgeClient {
     var onLease: ((Bool) -> Void)?
     var onLayout: ((InLayout) -> Void)?
     var onClipboard: ((String) -> Void)?
+    var onFrame: ((NSImage) -> Void)?
     var onFile: ((String) -> Void)?
 
     private let target: TargetRecord
@@ -135,6 +150,10 @@ final class EdgeClient {
     private var retryCount = 0
     private var stopped = false
     private var pendingFile: URL?
+    private var mediaOpener: MediaOpener?
+    private var frameBuffer = Data()
+    private var frameTimestamp: UInt32 = 0
+    private var hasFrameTimestamp = false
     private var fileAccepts: [UInt64: CheckedContinuation<UInt64, Never>] = [:]
     private var fileDones: [UInt64: CheckedContinuation<Void, Never>] = [:]
     private var pendingAccepts: [UInt64: UInt64] = [:]
@@ -173,6 +192,7 @@ final class EdgeClient {
         renewalTask = nil
         layoutTask?.cancel()
         layoutTask = nil
+        stopScreen()
         setOwning(false)
         awaitingLease = false
         pendingEnter = nil
@@ -287,6 +307,13 @@ final class EdgeClient {
             self.sealed = sealed
 
             let udp = EdgeUDPSender(host: host, key: keys.inputClientToServer)
+            let opener = MediaOpener(key: keys.mediaServerToClient)
+            self.mediaOpener = opener
+            udp.onMedia = { [weak self] data in
+                Task { @MainActor in
+                    self?.ingestMedia(data)
+                }
+            }
             udp.start()
             self.udp = udp
             NSLog("meshlink edge UDP to %@:47801", host)
@@ -523,6 +550,47 @@ final class EdgeClient {
         CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
         installCapture()
         NSLog("meshlink edge returned local: %@", reason)
+    }
+
+    func startScreen() {
+        guard let sealed, let udp else { return }
+        Task {
+            try? await sealed.send(
+                try Wire.encode(OutVideoStart(fps: 15, quality: 55, codec: "mjpeg"))
+            )
+        }
+        udp.sendMove(display: display, x: cursorX, y: cursorY)
+    }
+
+    func stopScreen() {
+        guard let sealed else { return }
+        Task {
+            try? await sealed.send(try Wire.encode(OutVideoStop()))
+        }
+        frameBuffer.removeAll()
+        hasFrameTimestamp = false
+    }
+
+    private func ingestMedia(_ data: Data) {
+        guard let mediaOpener, let (header, payload) = try? mediaOpener.open(data),
+              header.kind == 0
+        else {
+            return
+        }
+        if !hasFrameTimestamp || header.timestampMS != frameTimestamp {
+            frameBuffer.removeAll(keepingCapacity: true)
+            frameTimestamp = header.timestampMS
+            hasFrameTimestamp = true
+        }
+        frameBuffer.append(payload)
+        guard frameBuffer.count < 12_000_000 else {
+            frameBuffer.removeAll()
+            return
+        }
+        if header.flags & 2 != 0, let image = NSImage(data: frameBuffer) {
+            onFrame?(image)
+            frameBuffer.removeAll(keepingCapacity: true)
+        }
     }
 
     func sendFile(_ url: URL) {
