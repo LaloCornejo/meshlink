@@ -34,6 +34,7 @@ final class AppModel: ObservableObject {
     private var target: TargetServer?
     private var edgeClient: EdgeClient?
     private var edgeSuppressed = false
+    private var menuBar: MenuBarController?
 
     init() {
         loadIdentity()
@@ -44,6 +45,7 @@ final class AppModel: ObservableObject {
         pairedPeers = visiblePeers()
         startTarget()
         startDiscovery()
+        menuBar = MenuBarController(model: self)
     }
 
     // MARK: Selection
@@ -284,6 +286,21 @@ final class AppModel: ObservableObject {
         edgeClient = client
         edgePlateID = plate.id
         client.start()
+    }
+
+    func toggleEdge() {
+        if edgeClient != nil {
+            stopEdge()
+            return
+        }
+        guard
+            let plate = plates.first(where: {
+                target(for: $0) != nil && edgeSide(for: $0) != nil
+            })
+        else {
+            return
+        }
+        startEdge(for: plate)
     }
 
     func stopEdge() {
