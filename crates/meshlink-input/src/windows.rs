@@ -480,11 +480,24 @@ impl EdgeRuntime {
             self.remote = false;
             self.show_cursor();
             let local_x = match self.side {
-                EdgeSide::Left => 2,
-                EdgeSide::Right => self.width as i32 - 2,
+                EdgeSide::Left => self.origin_x + 2,
+                EdgeSide::Right => self.origin_x + self.width as i32 - 2,
             };
+            let local_y = self.origin_y + (self.vy * self.height) as i32;
             unsafe {
-                let _ = SetCursorPos(local_x, (self.vy * self.height) as i32);
+                let _ = SetCursorPos(local_x, local_y);
+            }
+            self.warp_guard = true;
+            let _ = self.sender.send(EdgeEvent::ReleaseAll);
+            return true;
+        }
+
+        // Home shortcut: Ctrl+Alt+Space. H is avoided because Win+H is voice typing.
+        if down && vk == 0x20 && ctrl && alt {
+            self.remote = false;
+            self.show_cursor();
+            unsafe {
+                let _ = SetCursorPos(self.center.x, self.center.y);
             }
             self.warp_guard = true;
             let _ = self.sender.send(EdgeEvent::ReleaseAll);
