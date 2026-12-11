@@ -395,12 +395,8 @@ final class AppModel: ObservableObject {
 
     private func mergeTargets() {
         targets = TargetStore.load()
-        let targetIDs = Set(targets.map(\.deviceID))
         for index in plates.indices.reversed() where plates[index].id.hasPrefix("peer:") {
-            let peerID = String(plates[index].id.dropFirst("peer:".count))
-            if targetIDs.contains(peerID) {
-                plates.remove(at: index)
-            }
+            plates.remove(at: index)
         }
         for target in targets {
             let id = "target:\(target.deviceID)"
@@ -578,9 +574,14 @@ final class AppModel: ObservableObject {
     private func merge(peers: [Peer]) {
         let localAddresses = LocalAddresses.v4()
         let pairedNames = targetNames()
-        let targetIDs = Set(TargetStore.load().map(\.deviceID))
+        let targets = TargetStore.load()
+        let targetIDs = Set(targets.map(\.deviceID))
+        let targetHosts = Set(targets.compactMap { URL(string: $0.url)?.host })
         let visible = peers.filter { peer in
             if let deviceID = peer.txt?.deviceID, targetIDs.contains(deviceID) {
+                return false
+            }
+            if peer.addresses.contains(where: targetHosts.contains) {
                 return false
             }
             return !pairedNames.contains(peer.name)

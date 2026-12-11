@@ -26,14 +26,8 @@ pub fn list(app: &AppHandle) -> Vec<MonitorView> {
     let size = monitor.size();
     let position = monitor.position();
     vec![MonitorView {
-        id: monitor
-            .name()
-            .cloned()
-            .unwrap_or_else(|| "display-0".to_owned()),
-        name: monitor
-            .name()
-            .cloned()
-            .unwrap_or_else(|| "This display".to_owned()),
+        id: "0".to_owned(),
+        name: "This display".to_owned(),
         x: position.x,
         y: position.y,
         width: size.width.max(1),
@@ -163,6 +157,14 @@ pub fn list(_app: &AppHandle) -> Vec<MonitorView> {
             primary: true,
         });
     }
-    monitors.sort_by(|left, right| (left.x, left.y).cmp(&(right.x, right.y)));
+    monitors.sort_by_key(|monitor| (!monitor.primary, monitor.x, monitor.y));
+    for (index, monitor) in monitors.iter_mut().enumerate() {
+        monitor.id = index.to_string();
+        monitor.name = if monitor.primary {
+            "Primary Display".to_owned()
+        } else {
+            format!("Display {}", index + 1)
+        };
+    }
     monitors
 }
