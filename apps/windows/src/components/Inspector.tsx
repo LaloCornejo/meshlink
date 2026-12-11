@@ -23,6 +23,8 @@ interface InspectorProps {
   onSetEdgeOverride: (value: LayoutSettings["edgeOverride"]) => void;
   onStartEdge: (side: EdgeSide) => void;
   onStopEdge: () => void;
+  onSendClipboard: () => void;
+  onFetchClipboard: () => void;
   onUnpair: (deviceId: string) => void;
 }
 
@@ -61,6 +63,8 @@ export function Inspector({
   onSetEdgeOverride,
   onStartEdge,
   onStopEdge,
+  onSendClipboard,
+  onFetchClipboard,
   onUnpair,
 }: InspectorProps) {
   const [confirmForget, setConfirmForget] = useState(false);
@@ -236,6 +240,30 @@ export function Inspector({
               Restart edge control to use the {effectiveSide} side.
             </p>
           )}
+
+          <div className="hairline inspector__hairline" />
+          <p className="micro">Clipboard</p>
+          <div className="inspector-actions">
+            <button
+              className="secondary-button"
+              disabled={!status.edgeRunning}
+              onClick={onSendClipboard}
+              type="button"
+            >
+              Send
+            </button>
+            <button
+              className="secondary-button"
+              disabled={!status.edgeRunning}
+              onClick={onFetchClipboard}
+              type="button"
+            >
+              Receive
+            </button>
+          </div>
+          <p className="inspector-note">
+            Send puts the PC clipboard on the Mac. Receive copies the Mac clipboard here.
+          </p>
         </>
       )}
 

@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     @Published var edgeState: EdgeClient.State = .idle
     @Published var edgePlateID: String?
     @Published var edgeNotice: String?
+    @Published var clipboardNotice: String?
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
@@ -296,6 +297,9 @@ final class AppModel: ObservableObject {
         client.onLayout = { [weak self] layout in
             self?.applyRemoteLayout(layout)
         }
+        client.onClipboard = { [weak self] message in
+            self?.clipboardNotice = message
+        }
         client.onState = { [weak self] state in
             guard let self else { return }
             self.edgeState = state
@@ -330,6 +334,22 @@ final class AppModel: ObservableObject {
             return
         }
         startEdge(for: plate)
+    }
+
+    func sendClipboard() {
+        guard let edgeClient else {
+            clipboardNotice = "Start edge control first."
+            return
+        }
+        edgeClient.sendClipboard()
+    }
+
+    func fetchClipboard() {
+        guard let edgeClient else {
+            clipboardNotice = "Start edge control first."
+            return
+        }
+        edgeClient.fetchClipboard()
     }
 
     func stopEdge() {

@@ -18,6 +18,8 @@ export const api = {
   cancelPairing: () => invoke<void>("cancel_pairing"),
   startEdge: (side: EdgeSide) => invoke<void>("start_edge", { side }),
   stopEdge: () => invoke<void>("stop_edge"),
+  sendClipboard: () => invoke<void>("send_clipboard"),
+  fetchClipboard: () => invoke<void>("fetch_clipboard"),
   saveLayout: (settings: LayoutSettings) =>
     invoke<void>("save_layout", { settings }),
   loadLayout: () => invoke<LayoutSettings>("load_layout"),

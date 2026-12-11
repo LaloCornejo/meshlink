@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
@@ -100,6 +101,7 @@ final class EdgeClient {
     var onDisplays: (([TargetDisplay]) -> Void)?
     var onLease: ((Bool) -> Void)?
     var onLayout: ((InLayout) -> Void)?
+    var onClipboard: ((String) -> Void)?
 
     private let target: TargetRecord
     private let identity: Identity
@@ -415,9 +417,25 @@ final class EdgeClient {
                 case "layout":
                     let layout = try Wire.decode(InLayout.self, from: data)
                     onLayout?(layout)
+                case "clipboard_data":
+                    let clipboard = try Wire.decode(InClipboardData.self, from: data)
+                    guard let payload = Data(base64Encoded: clipboard.data) else {
+                        continue
+                    }
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    if clipboard.kind == "png" {
+                        pasteboard.setData(payload, forType: .png)
+                    } else if let text = String(data: payload, encoding: .utf8) {
+                        pasteboard.setString(text, forType: .string)
+                    }
+                    onClipboard?("Clipboard received.")
                 case "error":
                     let error = try Wire.decode(InError.self, from: data)
                     edgeLog.error("target error \(error.code, privacy: .public)")
+                    if error.code == "clipboard" {
+                        onClipboard?(error.message)
+                    }
                 default:
                     break
                 }
@@ -474,6 +492,55 @@ final class EdgeClient {
         CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
         installCapture()
         NSLog("meshlink edge returned local: %@", reason)
+    }
+
+    func sendClipboard() {
+        guard let sealed else {
+            onClipboard?("Start edge control first.")
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        let text = pasteboard.string(forType: .string) ?? ""
+        let png: Data? = {
+            if let png = pasteboard.data(forType: .png) {
+                return png
+            }
+            if let tiff = pasteboard.data(forType: .tiff),
+               let rep = NSBitmapImageRep(data: tiff) {
+                return rep.representation(using: .png, properties: [:])
+            }
+            return nil
+        }()
+        let kind: String
+        let data: Data
+        if !text.isEmpty {
+            kind = "text"
+            data = Data(text.utf8)
+        } else if let png {
+            kind = "png"
+            data = png
+        } else {
+            onClipboard?("The Mac clipboard is empty.")
+            return
+        }
+        let payload = data.base64EncodedString()
+        Task {
+            try? await sealed.send(
+                try Wire.encode(OutClipboardData(kind: kind, data: payload))
+            )
+            onClipboard?("Clipboard sent.")
+        }
+    }
+
+    func fetchClipboard() {
+        guard let sealed else {
+            onClipboard?("Start edge control first.")
+            return
+        }
+        Task {
+            try? await sealed.send(try Wire.encode(OutClipboardRequest(kind: "any")))
+            onClipboard?("Requested the remote clipboard.")
+        }
     }
 
     func sendLayout(_ layout: InLayout) {

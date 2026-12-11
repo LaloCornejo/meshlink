@@ -329,31 +329,56 @@ final class RemoteInputModel: ObservableObject {
     // MARK: Clipboard and files
 
     func pushClipboard() {
-        guard let text = UIPasteboard.general.string, !text.isEmpty else {
+        let text = UIPasteboard.general.string ?? ""
+        let image = text.isEmpty ? UIPasteboard.general.image : nil
+        guard !text.isEmpty || image != nil else {
             setNotice("Clipboard is empty.")
             return
         }
-        send(
-            ClipboardDataOut(
+        let payload: ClipboardDataOut
+        if !text.isEmpty {
+            payload = ClipboardDataOut(
                 kind: "text",
                 data: Data(text.utf8).base64EncodedString()
             )
-        )
-        setNotice("Clipboard sent.")
+        } else if let png = image?.pngData() {
+            payload = ClipboardDataOut(
+                kind: "png",
+                data: png.base64EncodedString()
+            )
+        } else {
+            setNotice("Clipboard image cannot be encoded.")
+            return
+        }
+        Task {
+            do {
+                try await sendNow(payload)
+                setNotice("Clipboard sent.")
+            } catch {
+                setNotice(error.localizedDescription)
+            }
+        }
     }
 
     func pullClipboard() {
         Task {
             do {
-                try await sendNow(ClipboardRequestOut(kind: "text"))
+                try await sendNow(ClipboardRequestOut(kind: "any"))
                 let reply: ClipboardDataIn = try await receive(ClipboardDataIn.self)
-                guard
-                    let data = Data(base64Encoded: reply.data),
-                    let text = String(data: data, encoding: .utf8)
-                else {
-                    throw PairingError.remote("Clipboard payload is not text.")
+                guard let data = Data(base64Encoded: reply.data) else {
+                    throw PairingError.remote("Clipboard payload is malformed.")
                 }
-                UIPasteboard.general.string = text
+                if reply.kind == "png" {
+                    guard let image = UIImage(data: data) else {
+                        throw PairingError.remote("Clipboard image is invalid.")
+                    }
+                    UIPasteboard.general.image = image
+                } else {
+                    guard let text = String(data: data, encoding: .utf8) else {
+                        throw PairingError.remote("Clipboard text is invalid.")
+                    }
+                    UIPasteboard.general.string = text
+                }
                 setNotice("Clipboard received.")
             } catch {
                 setNotice(error.localizedDescription)

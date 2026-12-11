@@ -9,14 +9,15 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::StreamExt;
+use meshlink_clipboard::Content;
 use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, PublicIdentity, SessionKeys};
 use meshlink_input::{EdgeEvent, EdgeSide};
 use meshlink_net::input::InputSealer;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
-    AuthResponse, ButtonEvent, ControlMessage, Hello, InputKind, InputPacket, KeyEvent,
-    LeaseDenied, LeaseGrant, LeaseRelease, LeaseRequest, LeaseRevoke, ScrollEvent,
-    PROTOCOL_VERSION,
+    AuthResponse, ButtonEvent, ClipboardData, ClipboardRequest, ControlMessage, Hello, InputKind,
+    InputPacket, KeyEvent, LeaseDenied, LeaseGrant, LeaseRelease, LeaseRequest, LeaseRevoke,
+    ScrollEvent, PROTOCOL_VERSION,
 };
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
@@ -28,6 +29,12 @@ use crate::store::{self, load_or_create_identity, load_target, TargetRecord};
 type ClientSink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
 type ClientStream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
 type ClientControl = SealedControl<ClientSink, ClientStream>;
+
+enum EdgeCommand {
+    Stop,
+    ClipboardSend,
+    ClipboardGet,
+}
 
 /// Run an edge session until stopped.
 #[allow(
@@ -80,17 +87,23 @@ pub async fn run(side_name: &str) -> Result<()> {
         }
     );
 
-    // The desktop shell sends "stop" on stdin before closing the pipe. This
-    // gives the controller a chance to release held keys and buttons instead
-    // of being terminated while a modifier is down.
-    let (stop_tx, mut stop_rx) = tokio::sync::mpsc::channel::<()>(1);
+    // The desktop shell sends commands on stdin. "stop" releases held keys
+    // and buttons before exit; the clipboard commands use the same session.
+    let (command_tx, mut command_rx) = tokio::sync::mpsc::channel::<EdgeCommand>(8);
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines().map_while(Result::ok) {
-            if line.trim() == "stop" {
-                if stop_tx.blocking_send(()).is_err() {
-                    break;
-                }
+            let command = match line.trim() {
+                "stop" => EdgeCommand::Stop,
+                "clipboard-send" => EdgeCommand::ClipboardSend,
+                "clipboard-get" => EdgeCommand::ClipboardGet,
+                _ => continue,
+            };
+            let stop = matches!(command, EdgeCommand::Stop);
+            if command_tx.blocking_send(command).is_err() {
+                break;
+            }
+            if stop {
                 break;
             }
         }
@@ -242,8 +255,22 @@ pub async fn run(side_name: &str) -> Result<()> {
                         meshlink_input::cancel_edge_capture();
                         println!("edge lease revoked: {reason}");
                     }
+                    Ok(ControlMessage::ClipboardData(data)) => {
+                        let bytes = STANDARD.decode(&data.data).context("clipboard base64")?;
+                        let content = if data.kind == "png" {
+                            Content::Png(bytes)
+                        } else {
+                            Content::Text(String::from_utf8(bytes)?)
+                        };
+                        tokio::task::spawn_blocking(move || meshlink_clipboard::write(&content))
+                            .await??;
+                        println!("clipboard received");
+                    }
                     Ok(ControlMessage::Error(error)) => {
                         eprintln!("target error: {} {}", error.code, error.message);
+                        if error.code == "clipboard" {
+                            println!("clipboard error: {}", error.message);
+                        }
                     }
                     Ok(_) => {}
                     Err(error) => {
@@ -272,9 +299,37 @@ pub async fn run(side_name: &str) -> Result<()> {
                 println!("edge stopped");
                 break;
             }
-            _ = stop_rx.recv() => {
-                println!("edge stopped");
-                break;
+            command = command_rx.recv() => {
+                match command {
+                    Some(EdgeCommand::Stop) | None => {
+                        println!("edge stopped");
+                        break;
+                    }
+                    Some(EdgeCommand::ClipboardSend) => {
+                        let content = tokio::task::spawn_blocking(meshlink_clipboard::read).await??;
+                        match content {
+                            Some(content) => {
+                                let data = STANDARD.encode(content.bytes());
+                                control
+                                    .send(&ControlMessage::ClipboardData(ClipboardData {
+                                        kind: content.kind().to_owned(),
+                                        data,
+                                    }))
+                                    .await?;
+                                println!("clipboard sent");
+                            }
+                            None => println!("clipboard empty"),
+                        }
+                    }
+                    Some(EdgeCommand::ClipboardGet) => {
+                        control
+                            .send(&ControlMessage::ClipboardRequest(ClipboardRequest {
+                                kind: "any".into(),
+                            }))
+                            .await?;
+                        println!("clipboard requested");
+                    }
+                }
             }
         }
     }

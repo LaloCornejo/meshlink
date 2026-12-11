@@ -220,6 +220,11 @@ struct InClipboardData: Decodable {
     let data: String
 }
 
+struct OutClipboardRequest: Encodable {
+    let t = "clipboard_request"
+    let kind: String
+}
+
 struct OutClipboardData: Encodable {
     let t = "clipboard_data"
     let kind: String

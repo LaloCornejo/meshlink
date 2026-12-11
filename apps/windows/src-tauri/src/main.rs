@@ -31,6 +31,8 @@ fn main() {
             commands::cancel_pairing,
             commands::start_edge,
             commands::stop_edge,
+            commands::send_clipboard,
+            commands::fetch_clipboard,
             commands::save_layout,
             commands::load_layout,
             commands::activity,

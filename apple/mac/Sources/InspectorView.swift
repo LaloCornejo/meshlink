@@ -40,6 +40,27 @@ struct InspectorView: View {
                     MicroLabel("Edge")
                     edgeControls(plate)
                         .padding(.top, 9)
+
+                    Hairline()
+                        .padding(.vertical, 20)
+
+                    MicroLabel("Clipboard")
+                    HStack(spacing: 8) {
+                        edgeButton("Send", filled: false) {
+                            model.sendClipboard()
+                        }
+                        edgeButton("Receive", filled: false) {
+                            model.fetchClipboard()
+                        }
+                    }
+                    .padding(.top, 9)
+                    if let notice = model.clipboardNotice {
+                        Text(notice)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.faint)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 5)
+                    }
                 }
 
                 Hairline()

@@ -139,6 +139,16 @@ pub fn stop_edge(app: AppHandle) {
 }
 
 #[tauri::command]
+pub fn send_clipboard(app: AppHandle) -> Result<(), String> {
+    engine::edge_command(&app, "clipboard-send")
+}
+
+#[tauri::command]
+pub fn fetch_clipboard(app: AppHandle) -> Result<(), String> {
+    engine::edge_command(&app, "clipboard-get")
+}
+
+#[tauri::command]
 pub fn save_layout(settings: LayoutSettings) -> Result<(), String> {
     state::save_layout(&settings.sanitized())
 }

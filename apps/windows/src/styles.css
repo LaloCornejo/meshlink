@@ -1578,3 +1578,9 @@ textarea {
   display: block;
   flex: none;
 }
+
+.inspector-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}

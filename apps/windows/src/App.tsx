@@ -138,6 +138,8 @@ export function App() {
           onSetEdgeOverride={setEdgeOverride}
           onStartEdge={(side) => void act(() => api.startEdge(side))}
           onStopEdge={() => void act(api.stopEdge)}
+          onSendClipboard={() => void act(api.sendClipboard)}
+          onFetchClipboard={() => void act(api.fetchClipboard)}
           onUnpair={(deviceId) => {
             setSelectedId(null);
             void act(() => api.unpair(deviceId));

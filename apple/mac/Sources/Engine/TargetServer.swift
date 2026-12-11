@@ -352,8 +352,26 @@ final class TargetSession: @unchecked Sendable {
     // MARK: Clipboard
 
     private func sendClipboard(_ request: InClipboardRequest, _ channel: ServerSealedChannel) async throws {
-        let text = await MainActor.run { NSPasteboard.general.string(forType: .string) } ?? ""
-        guard request.kind == "text" || request.kind == "any", !text.isEmpty else {
+        let content: (kind: String, data: Data)? = await MainActor.run {
+            let pasteboard = NSPasteboard.general
+            if request.kind == "text" || request.kind == "any" {
+                if let text = pasteboard.string(forType: .string), !text.isEmpty {
+                    return ("text", Data(text.utf8))
+                }
+            }
+            if request.kind == "png" || request.kind == "any" {
+                if let png = pasteboard.data(forType: .png) {
+                    return ("png", png)
+                }
+                if let tiff = pasteboard.data(forType: .tiff),
+                   let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    return ("png", png)
+                }
+            }
+            return nil
+        }
+        guard let content else {
             try await sendSealed(
                 OutError(code: "clipboard", message: "clipboard is empty"),
                 channel
@@ -361,20 +379,29 @@ final class TargetSession: @unchecked Sendable {
             return
         }
         try await sendSealed(
-            OutClipboardData(kind: "text", data: Data(text.utf8).base64EncodedString()),
+            OutClipboardData(
+                kind: content.kind,
+                data: content.data.base64EncodedString()
+            ),
             channel
         )
     }
 
     private func setClipboard(_ clipboard: InClipboardData) async throws {
-        guard clipboard.kind == "text", let data = Data(base64Encoded: clipboard.data),
-              let text = String(data: data, encoding: .utf8)
-        else {
-            return
-        }
+        guard let data = Data(base64Encoded: clipboard.data) else { return }
         await MainActor.run {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            switch clipboard.kind {
+            case "png":
+                pasteboard.setData(data, forType: .png)
+            case "text":
+                if let text = String(data: data, encoding: .utf8) {
+                    pasteboard.setString(text, forType: .string)
+                }
+            default:
+                break
+            }
         }
     }
 

@@ -519,6 +519,24 @@ pub fn start_edge(app: &AppHandle, side: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub fn edge_command(app: &AppHandle, command: &str) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let mut edge = state
+        .edge
+        .lock()
+        .map_err(|_| "edge state is locked".to_owned())?;
+    let child = edge
+        .as_mut()
+        .ok_or_else(|| "Start edge control first.".to_owned())?;
+    let stdin = child
+        .stdin
+        .as_mut()
+        .ok_or_else(|| "The edge session is not accepting commands.".to_owned())?;
+    writeln!(stdin, "{command}")
+        .and_then(|()| stdin.flush())
+        .map_err(|error| format!("edge command failed: {error}"))
+}
+
 pub fn stop_edge(app: &AppHandle) {
     let state = app.state::<AppState>();
     next_generation(&state.edge_generation);
