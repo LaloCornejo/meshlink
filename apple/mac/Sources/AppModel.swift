@@ -114,16 +114,26 @@ final class AppModel: ObservableObject {
     }
 
     func autoArrange() {
-        let ordered = plates.sorted { a, b in
-            if a.isLocal != b.isLocal { return a.isLocal }
-            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
-        }
+        let targets = plates
+            .filter { !$0.isLocal && $0.id.hasPrefix("target:") }
+            .sorted { $0.x < $1.x }
         var x = 0.0
-        for plate in ordered {
+        var maxBottom = 0.0
+        var minX = Double.infinity
+        var maxX = -Double.infinity
+        for plate in targets {
             guard let index = plates.firstIndex(where: { $0.id == plate.id }) else { continue }
             plates[index].x = x
             plates[index].y = 0
-            x += Double(plates[index].canvasSize.width) + Double(Layout.gap)
+            minX = min(minX, x)
+            maxX = max(maxX, x + Double(plates[index].canvasSize.width))
+            maxBottom = max(maxBottom, Double(plates[index].canvasSize.height))
+            x += Double(plates[index].canvasSize.width)
+        }
+        if let index = plates.firstIndex(where: \.isLocal) {
+            let width = Double(plates[index].canvasSize.width)
+            plates[index].x = (minX + maxX) / 2 - width / 2
+            plates[index].y = maxBottom
         }
         withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
             selectedID = selectedID ?? "local"
@@ -511,6 +521,11 @@ final class AppModel: ObservableObject {
         guard let base = existing.first else { return }
         let baseX = base.x
         let baseY = base.y
+        let previous = Dictionary(
+            uniqueKeysWithValues: existing.compactMap { plate in
+                plate.displayID.map { ($0, (x: plate.x, y: plate.y)) }
+            }
+        )
         let active = edgeState == .live || edgeState == .connecting
         let minX = displays.map(\.x).min() ?? 0
         let firstSelected = selectedID
@@ -521,7 +536,9 @@ final class AppModel: ObservableObject {
 
         for (index, display) in displays.sorted(by: { $0.x < $1.x }).enumerated() {
             let id = index == 0 ? targetPrefix : "\(targetPrefix):\(index)"
-            let x = baseX + Double(display.x - minX) * Double(Layout.scale)
+            let saved = previous[display.id]
+            let x = saved?.x ?? (baseX + Double(display.x - minX) * Double(Layout.scale))
+            let y = saved?.y ?? baseY
             plates.append(
                 Plate(
                     id: id,
@@ -532,7 +549,7 @@ final class AppModel: ObservableObject {
                     screenWidth: Int(display.width),
                     screenHeight: Int(display.height),
                     x: x,
-                    y: baseY,
+                    y: y,
                     online: active,
                     carriesPointer: true,
                     carriesKeyboard: true,

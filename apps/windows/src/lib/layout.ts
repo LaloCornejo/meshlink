@@ -16,7 +16,6 @@ const MAC_SCREEN_WIDTH = 1512;
 const MAC_SCREEN_HEIGHT = 982;
 export const MAC_WIDTH = MAC_SCREEN_WIDTH * SCALE;
 export const MAC_HEIGHT = MAC_SCREEN_HEIGHT * SCALE;
-const MAC_GAP = 48;
 const GUTTER_X = 130;
 const GUTTER_Y = 120;
 const MIN_OVERLAP = 32;
@@ -33,27 +32,33 @@ export function macPlateId(deviceId: string): string {
   return `mac:${deviceId}`;
 }
 
-export function autoLayout(status: Status): Record<string, Point> {
+export function autoLayout(
+  status: Status,
+  macWidth = MAC_SCREEN_WIDTH,
+): Record<string, Point> {
   const positions: Record<string, Point> = {};
-  let right = -Infinity;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
 
   for (const monitor of status.monitors) {
+    const x = monitor.x * SCALE;
+    const y = monitor.y * SCALE;
+    const width = monitor.width * SCALE;
+    const height = monitor.height * SCALE;
     positions[monitorPlateId(monitor)] = {
-      x: round(monitor.x * SCALE),
-      y: round(monitor.y * SCALE),
+      x: round(x),
+      y: round(y),
     };
-    right = Math.max(right, (monitor.x + monitor.width) * SCALE);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x + width);
+    maxY = Math.max(maxY, y + height);
   }
 
   if (status.mac) {
-    const primary =
-      status.monitors.find((monitor) => monitor.primary) ?? status.monitors[0];
-    const y = primary
-      ? primary.y * SCALE + (primary.height * SCALE - MAC_HEIGHT) / 2
-      : -MAC_HEIGHT / 2;
     positions[macPlateId(status.mac.deviceId)] = {
-      x: round((Number.isFinite(right) ? right : 0) + MAC_GAP),
-      y: round(y),
+      x: round((minX + maxX) / 2 - (macWidth * SCALE) / 2),
+      y: round(Number.isFinite(maxY) ? maxY : 0),
     };
   }
 
@@ -64,7 +69,7 @@ export function buildPlates(
   status: Status,
   layout: LayoutSettings,
 ): Plate[] {
-  const automatic = autoLayout(status);
+  const automatic = autoLayout(status, layout.macWidth);
   const monitors = [...status.monitors].sort(
     (left, right) => left.x - right.x || left.y - right.y,
   );
@@ -115,7 +120,7 @@ export function reconcileLayout(
   status: Status,
   reset = false,
 ): LayoutSettings {
-  const automatic = autoLayout(status);
+  const automatic = autoLayout(status, previous.macWidth);
   const ids = new Set(Object.keys(automatic));
   const positions: Record<string, Point> = reset
     ? { ...automatic }
