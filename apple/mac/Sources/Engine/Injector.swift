@@ -12,6 +12,8 @@ final class InputInjector: @unchecked Sendable {
     private let lock = NSLock()
     private var flags: CGEventFlags = []
     private var lastPoint = CGPoint(x: 0, y: 0)
+    private var pressedKeys: Set<UInt16> = []
+    private var pressedButtons: Set<UInt8> = []
 
     init() {
         source = CGEventSource(stateID: .hidSystemState)
@@ -34,6 +36,11 @@ final class InputInjector: @unchecked Sendable {
         }
         lock.lock()
         lastPoint = point
+        if down {
+            pressedButtons.insert(button)
+        } else {
+            pressedButtons.remove(button)
+        }
         lock.unlock()
         postMouse(type: down ? downType : upType, point: point, button: mouseButton)
     }
@@ -57,6 +64,15 @@ final class InputInjector: @unchecked Sendable {
 
     func key(usage: UInt16, modifiers: UInt8, down: Bool) {
         updateModifiers(usage: usage, down: down, reported: modifiers)
+        if usage != 0x39 {
+            lock.lock()
+            if down {
+                pressedKeys.insert(usage)
+            } else {
+                pressedKeys.remove(usage)
+            }
+            lock.unlock()
+        }
 
         guard let code = Self.keycodes[usage] else { return }
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else {
@@ -87,6 +103,39 @@ final class InputInjector: @unchecked Sendable {
         if let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
             mark(up)
             up.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Release every key and button this injector pressed.
+    func releaseAll() {
+        lock.lock()
+        let keys = pressedKeys
+        let buttons = pressedButtons
+        let point = lastPoint
+        pressedKeys.removeAll()
+        pressedButtons.removeAll()
+        flags = []
+        lock.unlock()
+
+        for usage in keys {
+            guard let code = Self.keycodes[usage],
+                  let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
+            else { continue }
+            mark(event)
+            event.post(tap: .cghidEventTap)
+        }
+        for button in buttons {
+            let type: CGEventType = switch button {
+            case 1: .rightMouseUp
+            case 2: .otherMouseUp
+            default: .leftMouseUp
+            }
+            let mouse: CGMouseButton = switch button {
+            case 1: .right
+            case 2: .center
+            default: .left
+            }
+            postMouse(type: type, point: point, button: mouse)
         }
     }
 

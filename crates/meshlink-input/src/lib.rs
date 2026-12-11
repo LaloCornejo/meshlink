@@ -9,13 +9,19 @@
 pub mod macos;
 
 #[cfg(target_os = "macos")]
-pub use macos::{accessibility_trusted, displays, open_accessibility_settings, Injector};
+pub use macos::{
+    accessibility_trusted, cancel_edge_capture, displays, home_shortcut_pressed,
+    open_accessibility_settings, warp_cursor_home, Injector,
+};
 
 /// Windows backend.
 #[cfg(target_os = "windows")]
 pub mod windows;
 #[cfg(target_os = "windows")]
-pub use windows::{accessibility_trusted, displays, open_accessibility_settings, Injector};
+pub use windows::{
+    accessibility_trusted, cancel_edge_capture, displays, home_shortcut_pressed,
+    open_accessibility_settings, warp_cursor_home, Injector,
+};
 
 /// One captured input event for the edge controller.
 #[derive(Debug, Clone, Copy)]

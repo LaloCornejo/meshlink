@@ -23,7 +23,7 @@ use meshlink_net::media::MediaSealer;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
     AuthChallenge, AuthOk, ClipboardData, ControlMessage, DisplayList, ErrorMsg, FileAccept,
-    FileDone, HelloOk, InputKind, LeaseGrant, MediaHeader, Pong, MAX_MEDIA_FRAGMENT,
+    FileDone, HelloOk, InputKind, LeaseDenied, LeaseGrant, MediaHeader, Pong, MAX_MEDIA_FRAGMENT,
     MEDIA_FLAG_LAST, PROTOCOL_VERSION,
 };
 use sha2::{Digest, Sha256};
@@ -31,13 +31,124 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use crate::store::{self, PeerStore, StoredPeer};
 
+/// How long a controller keeps the pointer without renewing.
+const LEASE_TTL: Duration = Duration::from_secs(2);
+
+struct LeaseOwner {
+    lease: u64,
+    peer: String,
+    expires: Instant,
+}
+
+enum LeaseDecision {
+    Granted,
+    Denied(String),
+}
+
+struct RevokedLease {
+    peer: String,
+    lease: u64,
+    until: Instant,
+}
+
+#[derive(Default)]
+struct LeaseArbiter {
+    owner: Option<LeaseOwner>,
+    revoked: Option<RevokedLease>,
+}
+
+impl LeaseArbiter {
+    fn request(&mut self, peer: &str, lease: u64) -> LeaseDecision {
+        let now = Instant::now();
+        if let Some(revoked) = &self.revoked {
+            if revoked.until > now && revoked.peer == peer && revoked.lease == lease {
+                return LeaseDecision::Denied(peer.to_owned());
+            }
+            if revoked.until <= now {
+                self.revoked = None;
+            }
+        }
+        if let Some(owner) = &self.owner {
+            if owner.expires > now && owner.peer != peer {
+                return LeaseDecision::Denied(owner.peer.clone());
+            }
+        }
+        self.owner = Some(LeaseOwner {
+            lease,
+            peer: peer.to_owned(),
+            expires: now + LEASE_TTL,
+        });
+        LeaseDecision::Granted
+    }
+
+    fn is_owner(&mut self, peer: &str) -> bool {
+        if self
+            .owner
+            .as_ref()
+            .is_some_and(|owner| owner.expires <= Instant::now())
+        {
+            self.owner = None;
+        }
+        self.owner.as_ref().is_some_and(|owner| owner.peer == peer)
+    }
+
+    fn release(&mut self, peer: &str, lease: u64) {
+        if self
+            .owner
+            .as_ref()
+            .is_some_and(|owner| owner.peer == peer && owner.lease == lease)
+        {
+            self.owner = None;
+        }
+    }
+
+    fn release_peer(&mut self, peer: &str) {
+        if self.owner.as_ref().is_some_and(|owner| owner.peer == peer) {
+            self.owner = None;
+        }
+    }
+
+    fn revoke(&mut self) -> Option<LeaseOwner> {
+        let owner = self.owner.take()?;
+        self.revoked = Some(RevokedLease {
+            peer: owner.peer.clone(),
+            lease: owner.lease,
+            until: Instant::now() + Duration::from_secs(2),
+        });
+        Some(owner)
+    }
+
+    fn expire(&mut self) -> Option<LeaseOwner> {
+        if self
+            .owner
+            .as_ref()
+            .is_some_and(|owner| owner.expires <= Instant::now())
+        {
+            self.owner.take()
+        } else {
+            None
+        }
+    }
+}
+
+struct ActiveInput {
+    opener: InputOpener,
+    peer: String,
+    lease: u64,
+}
+
 /// Run until stopped.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the target owns the listener, UDP input, lease watcher, and sessions"
+)]
 pub async fn run(name: String, port: u16) -> Result<()> {
     let identity = Arc::new(store::load_or_create_identity()?);
     let public = identity.public();
     let device_id = hex::encode(public.fingerprint());
     let injector = Arc::new(Injector::new());
-    let active_input: Arc<Mutex<Option<InputOpener>>> = Arc::new(Mutex::new(None));
+    let lease = Arc::new(Mutex::new(LeaseArbiter::default()));
+    let active_input: Arc<Mutex<Option<ActiveInput>>> = Arc::new(Mutex::new(None));
     let _advertisement = meshlink_net::advertise(&name, port, 0b11)?;
     let listener = TcpListener::bind(("0.0.0.0", port))
         .await
@@ -56,6 +167,34 @@ pub async fn run(name: String, port: u16) -> Result<()> {
     tokio::spawn(async move {
         if let Err(error) = udp_loop(udp_socket, udp_active, udp_injector, udp_source).await {
             eprintln!("UDP input stopped: {error:#}");
+        }
+    });
+
+    let home_lease = Arc::clone(&lease);
+    let home_input = Arc::clone(&active_input);
+    let home_injector = Arc::clone(&injector);
+    tokio::spawn(async move {
+        let mut latch = false;
+        let mut tick = tokio::time::interval(Duration::from_millis(80));
+        loop {
+            tick.tick().await;
+            let expired = home_lease.lock().expect("lease").expire();
+            if expired.is_some() {
+                *home_input.lock().expect("active input") = None;
+                home_injector.release_all();
+                println!("input lease expired");
+            }
+            let down = meshlink_input::home_shortcut_pressed();
+            if down && !latch {
+                let revoked = home_lease.lock().expect("lease").revoke();
+                if revoked.is_some() {
+                    *home_input.lock().expect("active input") = None;
+                    home_injector.release_all();
+                    println!("home: input lease revoked");
+                }
+                meshlink_input::warp_cursor_home();
+            }
+            latch = down;
         }
     });
 
@@ -85,6 +224,7 @@ pub async fn run(name: String, port: u16) -> Result<()> {
         let device_id = device_id.clone();
         let session_name = name.clone();
         let session_injector = Arc::clone(&injector);
+        let session_lease = Arc::clone(&lease);
         let session_input = Arc::clone(&active_input);
         let session_udp = Arc::clone(&udp);
         let session_source = Arc::clone(&last_source);
@@ -95,6 +235,7 @@ pub async fn run(name: String, port: u16) -> Result<()> {
                 &device_id,
                 &identity,
                 &session_injector,
+                &session_lease,
                 &session_input,
                 session_udp,
                 session_source,
@@ -115,7 +256,8 @@ async fn handle(
     device_id: &str,
     identity: &Identity,
     injector: &Injector,
-    active_input: &Mutex<Option<InputOpener>>,
+    lease: &Mutex<LeaseArbiter>,
+    active_input: &Mutex<Option<ActiveInput>>,
     udp: Arc<UdpSocket>,
     last_source: Arc<Mutex<Option<SocketAddr>>>,
 ) -> Result<()> {
@@ -213,26 +355,34 @@ async fn handle(
     .await?;
 
     println!("authenticated {} ({})", peer.name, peer.device_id);
-    *active_input.lock().expect("active input") = Some(InputOpener::new(&session.input_c2s));
-    println!("input channel active");
     let result = serve(
         &mut sink,
         &mut source,
         &session,
         &peer,
         injector,
+        lease,
+        active_input,
         &udp,
         &last_source,
     )
     .await;
-    *active_input.lock().expect("active input") = None;
-    println!("input channel cleared");
+    lease.lock().expect("lease").release_peer(&peer.device_id);
+    let mut input = active_input.lock().expect("active input");
+    if input
+        .as_ref()
+        .is_some_and(|active| active.peer == peer.device_id)
+    {
+        *input = None;
+        drop(input);
+        println!("input channel cleared");
+    }
     result
 }
 
 async fn udp_loop(
     socket: Arc<UdpSocket>,
-    active: Arc<Mutex<Option<InputOpener>>>,
+    active: Arc<Mutex<Option<ActiveInput>>>,
     injector: Arc<Injector>,
     last_source: Arc<Mutex<Option<SocketAddr>>>,
 ) -> Result<()> {
@@ -244,7 +394,7 @@ async fn udp_loop(
             let mut guard = active.lock().expect("active input");
             guard
                 .as_mut()
-                .and_then(|opener| opener.open(&buffer[..len]).ok())
+                .and_then(|active| active.opener.open(&buffer[..len]).ok())
         };
         if let Some(packet) = packet {
             *last_source.lock().expect("last source") = Some(from);
@@ -259,13 +409,19 @@ async fn udp_loop(
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    reason = "the target session state machine keeps its channels explicit"
+)]
 async fn serve<Si, St>(
     sink: &mut Si,
     source: &mut St,
     session: &meshlink_crypto::SessionKeys,
     peer: &StoredPeer,
     injector: &Injector,
+    lease: &Mutex<LeaseArbiter>,
+    active_input: &Mutex<Option<ActiveInput>>,
     udp: &Arc<UdpSocket>,
     last_source: &Arc<Mutex<Option<SocketAddr>>>,
 ) -> Result<()>
@@ -284,7 +440,9 @@ where
     let mut transfers: HashMap<u64, Transfer> = HashMap::new();
     let mut video_stop: Option<Arc<AtomicBool>> = None;
     loop {
-        match control.recv().await {
+        let message = control.recv().await;
+        let owned = lease.lock().expect("lease").is_owner(&peer.device_id);
+        match message {
             Ok(ControlMessage::Ping(ping)) => {
                 control
                     .send(&ControlMessage::Pong(Pong { ts_ms: ping.ts_ms }))
@@ -298,30 +456,85 @@ where
                     .await?;
             }
             Ok(ControlMessage::LeaseRequest(request)) => {
-                control
-                    .send(&ControlMessage::LeaseGrant(LeaseGrant {
-                        lease: request.lease,
-                        owner: peer.device_id.clone(),
-                        ttl_ms: 2_000,
-                    }))
-                    .await?;
+                let decision = lease
+                    .lock()
+                    .expect("lease")
+                    .request(&peer.device_id, request.lease);
+                match decision {
+                    LeaseDecision::Granted => {
+                        let fresh = {
+                            let mut input = active_input.lock().expect("active input");
+                            let current = input.as_ref().is_some_and(|active| {
+                                active.peer == peer.device_id && active.lease == request.lease
+                            });
+                            if !current {
+                                *input = Some(ActiveInput {
+                                    opener: InputOpener::new(&session.input_c2s),
+                                    peer: peer.device_id.clone(),
+                                    lease: request.lease,
+                                });
+                            }
+                            !current
+                        };
+                        control
+                            .send(&ControlMessage::LeaseGrant(LeaseGrant {
+                                lease: request.lease,
+                                owner: peer.device_id.clone(),
+                                ttl_ms: 2_000,
+                            }))
+                            .await?;
+                        if fresh {
+                            println!("input channel active");
+                        }
+                    }
+                    LeaseDecision::Denied(holder) => {
+                        control
+                            .send(&ControlMessage::LeaseDenied(LeaseDenied {
+                                lease: request.lease,
+                                owner: holder,
+                                reason: "another controller owns the pointer".into(),
+                            }))
+                            .await?;
+                    }
+                }
             }
-            Ok(ControlMessage::Key(key)) => {
+            Ok(ControlMessage::LeaseRelease(release)) => {
+                lease
+                    .lock()
+                    .expect("lease")
+                    .release(&peer.device_id, release.lease);
+                let mut input = active_input.lock().expect("active input");
+                if input.as_ref().is_some_and(|active| {
+                    active.peer == peer.device_id && active.lease == release.lease
+                }) {
+                    *input = None;
+                    drop(input);
+                    println!("input lease released");
+                }
+            }
+            Ok(ControlMessage::Key(key)) if owned => {
                 injector.key(&key);
                 events = count(events, peer);
             }
-            Ok(ControlMessage::Button(button)) => {
+            Ok(ControlMessage::Button(button)) if owned => {
                 injector.button(&button);
                 events = count(events, peer);
             }
-            Ok(ControlMessage::Scroll(scroll)) => {
+            Ok(ControlMessage::Scroll(scroll)) if owned => {
                 injector.scroll(&scroll);
                 events = count(events, peer);
             }
-            Ok(ControlMessage::Text(text)) => {
+            Ok(ControlMessage::Text(text)) if owned => {
                 injector.text(&text);
                 events = count(events, peer);
             }
+            Ok(
+                ControlMessage::Key(_)
+                | ControlMessage::Button(_)
+                | ControlMessage::Scroll(_)
+                | ControlMessage::Text(_)
+                | ControlMessage::Error(_),
+            ) => {}
             Ok(ControlMessage::ClipboardRequest(request)) => {
                 let wanted = request.kind.clone();
                 let content = tokio::task::spawn_blocking(meshlink_clipboard::read).await??;
@@ -461,7 +674,6 @@ where
                 }
                 println!("video stopped");
             }
-            Ok(ControlMessage::LeaseRelease(_) | ControlMessage::Error(_)) => {}
             Ok(other) => println!("unhandled message: {other:?}"),
             Err(error) => {
                 if let Some(flag) = video_stop.take() {
@@ -682,4 +894,49 @@ fn decode_fixed<const N: usize>(value: &str) -> Result<[u8; N]> {
         .as_slice()
         .try_into()
         .map_err(|_| anyhow!("expected {N} bytes"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LeaseArbiter, LeaseDecision};
+
+    #[test]
+    fn first_controller_gets_the_lease() {
+        let mut lease = LeaseArbiter::default();
+        assert!(matches!(lease.request("mac", 1), LeaseDecision::Granted));
+        assert!(lease.is_owner("mac"));
+    }
+
+    #[test]
+    fn a_second_controller_is_denied_until_release() {
+        let mut lease = LeaseArbiter::default();
+        assert!(matches!(lease.request("mac", 1), LeaseDecision::Granted));
+        assert!(matches!(
+            lease.request("pc", 2),
+            LeaseDecision::Denied(holder) if holder == "mac"
+        ));
+        assert!(!lease.is_owner("pc"));
+        lease.release("mac", 1);
+        assert!(matches!(lease.request("pc", 2), LeaseDecision::Granted));
+        assert!(lease.is_owner("pc"));
+    }
+
+    #[test]
+    fn renewals_keep_the_same_owner() {
+        let mut lease = LeaseArbiter::default();
+        assert!(matches!(lease.request("mac", 1), LeaseDecision::Granted));
+        assert!(matches!(lease.request("mac", 1), LeaseDecision::Granted));
+        assert!(lease.is_owner("mac"));
+    }
+
+    #[test]
+    fn revoke_clears_the_owner_and_blocks_the_old_lease() {
+        let mut lease = LeaseArbiter::default();
+        assert!(matches!(lease.request("mac", 1), LeaseDecision::Granted));
+        let revoked = lease.revoke().expect("owner");
+        assert_eq!(revoked.peer, "mac");
+        assert!(!lease.is_owner("mac"));
+        assert!(matches!(lease.request("mac", 1), LeaseDecision::Denied(_)));
+        assert!(matches!(lease.request("mac", 2), LeaseDecision::Granted));
+    }
 }

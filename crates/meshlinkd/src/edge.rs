@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::io::BufRead;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
@@ -15,7 +15,8 @@ use meshlink_net::input::InputSealer;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
     AuthResponse, ButtonEvent, ControlMessage, Hello, InputKind, InputPacket, KeyEvent,
-    ScrollEvent, PROTOCOL_VERSION,
+    LeaseDenied, LeaseGrant, LeaseRelease, LeaseRequest, LeaseRevoke, ScrollEvent,
+    PROTOCOL_VERSION,
 };
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
@@ -96,6 +97,12 @@ pub async fn run(side_name: &str) -> Result<()> {
     let mut y = 32_768_u16;
     let mut keys_down: HashSet<u16> = HashSet::new();
     let mut buttons_down: HashSet<u8> = HashSet::new();
+    let mut lease_id: u64 = 0;
+    let mut owns = false;
+    let mut pending_enter: Option<(u16, u16)> = None;
+    let mut last_grant = Instant::now();
+    let mut renewal = tokio::time::interval(Duration::from_millis(250));
+    renewal.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
         tokio::select! {
@@ -105,14 +112,25 @@ pub async fn run(side_name: &str) -> Result<()> {
                     EdgeEvent::Enter { y: enter_y } => {
                         x = if side == EdgeSide::Right { 0 } else { 65_535 };
                         y = normalized(enter_y);
-                        send_move(&socket, &sealer, &mut sequence, x, y).await?;
+                        lease_id = u64::from(now_ms());
+                        pending_enter = Some((x, y));
+                        owns = false;
+                        control
+                            .send(&ControlMessage::LeaseRequest(LeaseRequest { lease: lease_id }))
+                            .await?;
+                        println!("edge requested pointer lease");
                     }
                     EdgeEvent::Move { x: next_x, y: next_y } => {
                         x = normalized(next_x);
                         y = normalized(next_y);
-                        send_move(&socket, &sealer, &mut sequence, x, y).await?;
+                        if owns {
+                            send_move(&socket, &sealer, &mut sequence, x, y).await?;
+                        }
                     }
                     EdgeEvent::Button { button, down } => {
+                        if !owns {
+                            continue;
+                        }
                         if down {
                             buttons_down.insert(button);
                         } else {
@@ -129,6 +147,9 @@ pub async fn run(side_name: &str) -> Result<()> {
                             .await?;
                     }
                     EdgeEvent::Scroll { dx, dy } => {
+                        if !owns {
+                            continue;
+                        }
                         control
                             .send(&ControlMessage::Scroll(ScrollEvent {
                                 display: 0,
@@ -138,6 +159,9 @@ pub async fn run(side_name: &str) -> Result<()> {
                             .await?;
                     }
                     EdgeEvent::Key { usage, down } => {
+                        if !owns {
+                            continue;
+                        }
                         if down {
                             keys_down.insert(usage);
                         } else {
@@ -152,14 +176,72 @@ pub async fn run(side_name: &str) -> Result<()> {
                             .await?;
                     }
                     EdgeEvent::Exit | EdgeEvent::ReleaseAll => {
-                        release(
-                            &mut control,
-                            &mut keys_down,
-                            &mut buttons_down,
-                            x,
-                            y,
-                        )
-                        .await?;
+                        if owns {
+                            release(
+                                &mut control,
+                                &mut keys_down,
+                                &mut buttons_down,
+                                x,
+                                y,
+                            )
+                            .await?;
+                            control
+                                .send(&ControlMessage::LeaseRelease(LeaseRelease {
+                                    lease: lease_id,
+                                }))
+                                .await?;
+                            owns = false;
+                            pending_enter = None;
+                        }
+                    }
+                }
+            }
+            message = control.recv() => {
+                match message {
+                    Ok(ControlMessage::LeaseGrant(LeaseGrant { lease, .. })) if lease == lease_id => {
+                        owns = true;
+                        last_grant = Instant::now();
+                        if let Some((enter_x, enter_y)) = pending_enter.take() {
+                            send_move(&socket, &sealer, &mut sequence, enter_x, enter_y).await?;
+                        }
+                        println!("edge owns the pointer");
+                    }
+                    Ok(ControlMessage::LeaseDenied(LeaseDenied { lease, reason, .. })) if lease == lease_id => {
+                        owns = false;
+                        pending_enter = None;
+                        meshlink_input::cancel_edge_capture();
+                        println!("edge lease denied: {reason}");
+                    }
+                    Ok(ControlMessage::LeaseRevoke(LeaseRevoke { lease, reason })) if lease == lease_id => {
+                        owns = false;
+                        pending_enter = None;
+                        keys_down.clear();
+                        buttons_down.clear();
+                        meshlink_input::cancel_edge_capture();
+                        println!("edge lease revoked: {reason}");
+                    }
+                    Ok(ControlMessage::Error(error)) => {
+                        eprintln!("target error: {} {}", error.code, error.message);
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        println!("edge control closed: {error}");
+                        break;
+                    }
+                }
+            }
+            _ = renewal.tick() => {
+                if owns {
+                    if last_grant.elapsed() > Duration::from_millis(1_500) {
+                        owns = false;
+                        keys_down.clear();
+                        buttons_down.clear();
+                        meshlink_input::cancel_edge_capture();
+                        println!("edge lease expired");
+                    } else {
+                        control
+                            .send(&ControlMessage::LeaseRequest(LeaseRequest { lease: lease_id }))
+                            .await?;
                     }
                 }
             }
@@ -174,7 +256,14 @@ pub async fn run(side_name: &str) -> Result<()> {
         }
     }
 
-    release(&mut control, &mut keys_down, &mut buttons_down, x, y).await?;
+    if owns {
+        release(&mut control, &mut keys_down, &mut buttons_down, x, y).await?;
+        control
+            .send(&ControlMessage::LeaseRelease(LeaseRelease {
+                lease: lease_id,
+            }))
+            .await?;
+    }
     Ok(())
 }
 

@@ -81,9 +81,12 @@ final class TargetSession: @unchecked Sendable {
     private let connection: WebSocketConnection
     private let identity: Identity
     private let injector: InputInjector
+    private let input: InputChannel
+    private let lease: TargetLease
     private let peers: [StoredPeer]
     private let targetName: String
     private var sealed: ServerSealedChannel?
+    private var inputKey: Data?
     private var transfers: [UInt64: FileTransfer] = [:]
     private var authenticatedPeer: StoredPeer?
     private var notified = false
@@ -95,12 +98,16 @@ final class TargetSession: @unchecked Sendable {
         connection: WebSocketConnection,
         identity: Identity,
         injector: InputInjector,
+        input: InputChannel,
+        lease: TargetLease,
         peers: [StoredPeer],
         targetName: String
     ) {
         self.connection = connection
         self.identity = identity
         self.injector = injector
+        self.input = input
+        self.lease = lease
         self.peers = peers
         self.targetName = targetName
     }
@@ -114,6 +121,7 @@ final class TargetSession: @unchecked Sendable {
             try await connection.start()
             let (peer, keys) = try await authenticate()
             authenticatedPeer = peer
+            inputKey = keys.inputClientToServer
             let channel = ServerSealedChannel(connection: connection, keys: keys)
             sealed = channel
             onAuthenticated?(peer, keys.inputClientToServer)
@@ -127,6 +135,9 @@ final class TargetSession: @unchecked Sendable {
         transfers.values.forEach { try? $0.handle.close() }
         transfers.removeAll()
         if let authenticatedPeer, notified {
+            lease.release(peer: authenticatedPeer.deviceID)
+            input.deactivate(peer: authenticatedPeer.deviceID)
+            injector.releaseAll()
             onClosed?(authenticatedPeer)
         }
         connection.close()
@@ -222,6 +233,20 @@ final class TargetSession: @unchecked Sendable {
 
     // MARK: Control loop
 
+    func revoke(lease: UInt64) {
+        guard let sealed else { return }
+        Task {
+            try? await sealed.send(
+                try Wire.encode(
+                    OutLeaseRevoke(
+                        lease: lease,
+                        reason: "local user reclaimed the pointer"
+                    )
+                )
+            )
+        }
+    }
+
     private func loop(_ channel: ServerSealedChannel) async throws {
         while true {
             let data = try await channel.receive()
@@ -229,26 +254,48 @@ final class TargetSession: @unchecked Sendable {
                 targetLog.error("sealed frame without a tag")
                 continue
             }
+            let peerID = authenticatedPeer?.deviceID ?? ""
+            let owned = lease.isOwner(peerID)
             switch tag {
             case "ping":
                 let ping = try Wire.decode(InPing.self, from: data)
                 try await sendSealed(OutPong(tsMS: ping.tsMS), channel)
             case "lease_request":
                 let request = try Wire.decode(InLeaseRequest.self, from: data)
-                try await sendSealed(
-                    OutLeaseGrant(
-                        lease: request.lease,
-                        owner: authenticatedPeer?.deviceID ?? "",
-                        ttlMS: 2_000
-                    ),
-                    channel
-                )
+                switch lease.request(peer: peerID, lease: request.lease) {
+                case .granted:
+                    if let inputKey {
+                        input.activate(peer: peerID, key: inputKey)
+                    }
+                    try await sendSealed(
+                        OutLeaseGrant(
+                            lease: request.lease,
+                            owner: peerID,
+                            ttlMS: 2_000
+                        ),
+                        channel
+                    )
+                case .denied(let owner):
+                    try await sendSealed(
+                        OutLeaseDenied(
+                            lease: request.lease,
+                            owner: owner,
+                            reason: "another controller owns the pointer"
+                        ),
+                        channel
+                    )
+                }
             case "lease_release":
-                _ = try Wire.decode(InLeaseRelease.self, from: data)
+                let release = try Wire.decode(InLeaseRelease.self, from: data)
+                lease.release(peer: peerID, lease: release.lease)
+                input.deactivate(peer: peerID)
+                injector.releaseAll()
             case "key":
+                guard owned else { continue }
                 let key = try Wire.decode(InKey.self, from: data)
                 injector.key(usage: key.usage, modifiers: key.modifiers, down: key.down)
             case "button":
+                guard owned else { continue }
                 let button = try Wire.decode(InButton.self, from: data)
                 injector.button(
                     button: button.button,
@@ -258,9 +305,11 @@ final class TargetSession: @unchecked Sendable {
                     y: button.y
                 )
             case "scroll":
+                guard owned else { continue }
                 let scroll = try Wire.decode(InScroll.self, from: data)
                 injector.scroll(dx: scroll.dx, dy: scroll.dy)
             case "text":
+                guard owned else { continue }
                 let text = try Wire.decode(InText.self, from: data)
                 injector.text(text.text)
             case "clipboard_request":
@@ -415,10 +464,13 @@ final class TargetServer {
     private let identity: Identity
     private let injector = InputInjector()
     private let input = InputChannel()
+    private let lease = TargetLease()
     private let targetName = Host.current().localizedName ?? "Mac"
     private var server: WebSocketServer?
     private var udp: UDPServer?
     private var sessions: [String: TargetSession] = [:]
+    private var homeTimer: Timer?
+    private var homeLatch = false
 
     let controlPort: UInt16 = 47_800
     let dataPort: UInt16 = 47_801
@@ -466,9 +518,12 @@ final class TargetServer {
             return
         }
         self.server = server
+        startHomeWatcher()
     }
 
     func stop() {
+        homeTimer?.invalidate()
+        homeTimer = nil
         server?.stop()
         udp?.stop()
         server = nil
@@ -476,6 +531,7 @@ final class TargetServer {
         sessions.values.forEach { $0.cancel() }
         sessions.removeAll()
         input.clear()
+        _ = lease.revoke()
         onSessions?([])
         setState(.stopped)
     }
@@ -486,6 +542,8 @@ final class TargetServer {
             connection: connection,
             identity: identity,
             injector: injector,
+            input: input,
+            lease: lease,
             peers: peers,
             targetName: targetName
         )
@@ -493,7 +551,6 @@ final class TargetServer {
             Task { @MainActor in
                 guard let self else { return }
                 self.sessions[peer.deviceID] = session
-                self.input.activate(peer: peer.deviceID, key: key)
                 self.onSessions?(Set(self.sessions.keys))
             }
         }
@@ -502,12 +559,52 @@ final class TargetServer {
                 guard let self else { return }
                 self.sessions.removeValue(forKey: peer.deviceID)
                 self.input.deactivate(peer: peer.deviceID)
+                self.lease.release(peer: peer.deviceID)
                 self.onSessions?(Set(self.sessions.keys))
             }
         }
         Task {
             await session.run()
         }
+    }
+
+    private func startHomeWatcher() {
+        homeTimer?.invalidate()
+        homeTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.pollHome()
+            }
+        }
+    }
+
+    private func pollHome() {
+        if let expired = lease.expire() {
+            input.deactivate(peer: expired.peer)
+            sessions[expired.peer]?.revoke(lease: expired.lease)
+            injector.releaseAll()
+            targetLog.info("input lease expired")
+        }
+
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        let down = CGEventSource.keyState(.combinedSessionState, key: 0x04)
+            && flags.contains(.maskControl)
+            && flags.contains(.maskAlternate)
+        if down, !homeLatch {
+            reclaim()
+        }
+        homeLatch = down
+    }
+
+    private func reclaim() {
+        if let revoked = lease.revoke() {
+            input.deactivate(peer: revoked.peer)
+            sessions[revoked.peer]?.revoke(lease: revoked.lease)
+            targetLog.info("home reclaimed the pointer")
+        }
+        injector.releaseAll()
+        let bounds = CGDisplayBounds(CGMainDisplayID())
+        CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
+        CGDisplayShowCursor(CGMainDisplayID())
     }
 
     private func handleListener(_ state: NWListener.State) {

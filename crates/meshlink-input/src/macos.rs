@@ -5,7 +5,9 @@
 
 #![allow(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use core_graphics::display::CGDisplay;
@@ -21,6 +23,12 @@ use meshlink_proto::{ButtonEvent, DisplayInfo, KeyEvent, ScrollEvent, TextEvent}
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn AXIsProcessTrusted() -> bool;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventSourceKeyState(state: u32, key: u16) -> bool;
+    fn CGEventSourceFlagsState(state: u32) -> u64;
 }
 
 extern "C" {
@@ -42,6 +50,28 @@ pub fn open_accessibility_settings() {
     let _ = Command::new("open")
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         .spawn();
+}
+
+/// Whether the local Ctrl+Option+H home chord is held.
+#[must_use]
+pub fn home_shortcut_pressed() -> bool {
+    const HID: u32 = 1;
+    const CONTROL: u64 = 0x0004_0000;
+    const ALTERNATE: u64 = 0x0008_0000;
+    let flags = unsafe { CGEventSourceFlagsState(HID) };
+    let key = unsafe { CGEventSourceKeyState(HID, 0x04) };
+    key && flags & CONTROL != 0 && flags & ALTERNATE != 0
+}
+
+/// Move the local pointer to the center of the main display.
+pub fn warp_cursor_home() {
+    let bounds = CGDisplay::main().bounds();
+    unsafe {
+        let _ = CGWarpMouseCursorPosition(CGPoint::new(
+            bounds.origin.x + bounds.size.width / 2.0,
+            bounds.origin.y + bounds.size.height / 2.0,
+        ));
+    }
 }
 
 /// Active displays in the global coordinate space.
@@ -81,6 +111,8 @@ struct State {
     meta: bool,
     caps: bool,
     last: CGPoint,
+    keys: BTreeSet<u16>,
+    buttons: BTreeSet<u8>,
 }
 
 impl Default for State {
@@ -92,6 +124,8 @@ impl Default for State {
             meta: false,
             caps: false,
             last: CGPoint::new(0.0, 0.0),
+            keys: BTreeSet::new(),
+            buttons: BTreeSet::new(),
         }
     }
 }
@@ -150,6 +184,13 @@ impl Injector {
             return;
         };
         let mut state = self.state.lock().expect("input state");
+        if event.usage != 0x39 {
+            if event.down {
+                state.keys.insert(event.usage);
+            } else {
+                state.keys.remove(&event.usage);
+            }
+        }
         match event.usage {
             0xE0 | 0xE4 => state.control = event.down,
             0xE1 | 0xE5 => state.shift = event.down,
@@ -203,6 +244,44 @@ impl Injector {
         }
         if let Ok(mut state) = self.state.lock() {
             state.last = point;
+            if event.down {
+                state.buttons.insert(event.button);
+            } else {
+                state.buttons.remove(&event.button);
+            }
+        }
+    }
+
+    /// Release every key and button this injector pressed.
+    pub fn release_all(&self) {
+        let (keys, buttons, point): (Vec<u16>, Vec<u8>, CGPoint) = {
+            let mut state = self.state.lock().expect("input state");
+            state.shift = false;
+            state.control = false;
+            state.alt = false;
+            state.meta = false;
+            (
+                state.keys.iter().copied().collect(),
+                state.buttons.iter().copied().collect(),
+                state.last,
+            )
+        };
+        for usage in keys {
+            if let Some(code) = keycode(usage) {
+                if let Ok(cg) = CGEvent::new_keyboard_event(source(), code, false) {
+                    cg.post(CGEventTapLocation::HID);
+                }
+            }
+        }
+        for button in buttons {
+            let (up_type, mouse) = match button {
+                1 => (CGEventType::RightMouseUp, CGMouseButton::Right),
+                2 => (CGEventType::OtherMouseUp, CGMouseButton::Center),
+                _ => (CGEventType::LeftMouseUp, CGMouseButton::Left),
+            };
+            if let Ok(cg) = CGEvent::new_mouse_event(source(), up_type, point, mouse) {
+                cg.post(CGEventTapLocation::HID);
+            }
         }
     }
 
@@ -377,6 +456,14 @@ pub const fn keycode(usage: u16) -> Option<u16> {
 
 use crate::{EdgeEvent, EdgeSide};
 use core_foundation::runloop::CFRunLoop;
+
+static CANCEL_EDGE: AtomicBool = AtomicBool::new(false);
+
+/// Return the edge capture to local input and move the cursor home.
+pub fn cancel_edge_capture() {
+    CANCEL_EDGE.store(true, Ordering::SeqCst);
+    warp_cursor_home();
+}
 use core_graphics::event::{
     CGEventTap, CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CallbackResult, EventField,
 };
@@ -442,6 +529,10 @@ pub fn start_edge_capture(
                 move |_proxy: CGEventTapProxy,
                       kind: CGEventType,
                       event: &core_graphics::event::CGEvent| {
+                    if CANCEL_EDGE.swap(false, Ordering::SeqCst) {
+                        remote.set(false);
+                        return CallbackResult::Keep;
+                    }
                     let point = event.location();
                     match kind {
                         CGEventType::MouseMoved

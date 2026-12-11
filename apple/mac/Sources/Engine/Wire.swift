@@ -169,6 +169,24 @@ struct InLeaseRelease: Decodable {
     let lease: UInt64
 }
 
+struct OutLeaseRelease: Encodable {
+    let t = "lease_release"
+    let lease: UInt64
+}
+
+struct OutLeaseDenied: Encodable {
+    let t = "lease_denied"
+    let lease: UInt64
+    let owner: String
+    let reason: String
+}
+
+struct OutLeaseRevoke: Encodable {
+    let t = "lease_revoke"
+    let lease: UInt64
+    let reason: String
+}
+
 struct InKey: Decodable {
     let usage: UInt16
     let modifiers: UInt8
@@ -269,6 +287,11 @@ struct OutFileDone: Encodable {
 }
 
 // MARK: - Errors
+
+struct InError: Decodable {
+    let code: String
+    let message: String
+}
 
 struct OutError: Encodable {
     let t = "error"
@@ -393,6 +416,17 @@ struct ClientLeaseGrant: Decodable {
         case owner
         case ttlMS = "ttl_ms"
     }
+}
+
+struct ClientLeaseDenied: Decodable {
+    let lease: UInt64
+    let owner: String
+    let reason: String
+}
+
+struct ClientLeaseRevoke: Decodable {
+    let lease: UInt64
+    let reason: String
 }
 
 struct OutKey: Encodable {

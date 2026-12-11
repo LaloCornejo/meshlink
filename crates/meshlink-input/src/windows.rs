@@ -5,8 +5,10 @@
 
 #![allow(unsafe_code)]
 
+use std::collections::HashSet;
 use std::mem::size_of;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use ::windows::core::BOOL;
 use ::windows::Win32::Foundation::RECT;
@@ -35,6 +37,24 @@ use meshlink_proto::{ButtonEvent, DisplayInfo, KeyEvent, ScrollEvent, TextEvent}
 #[must_use]
 pub fn accessibility_trusted() -> bool {
     true
+}
+
+/// Whether the local Ctrl+Alt+Space home chord is held.
+#[must_use]
+pub fn home_shortcut_pressed() -> bool {
+    let ctrl = unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) } < 0;
+    let alt = unsafe { GetAsyncKeyState(i32::from(VK_MENU.0)) } < 0;
+    let space = unsafe { GetAsyncKeyState(0x20) } < 0;
+    ctrl && alt && space
+}
+
+/// Move the local pointer to the center of the primary display.
+pub fn warp_cursor_home() {
+    let x = unsafe { GetSystemMetrics(SM_CXSCREEN) } / 2;
+    let y = unsafe { GetSystemMetrics(SM_CYSCREEN) } / 2;
+    unsafe {
+        let _ = SetCursorPos(x, y);
+    }
 }
 
 /// No-op on Windows.
@@ -106,7 +126,10 @@ pub fn displays() -> Vec<DisplayInfo> {
 }
 
 /// Event sink. `SendInput` is thread-safe, so there is no shared state.
-pub struct Injector;
+pub struct Injector {
+    keys: Mutex<HashSet<u16>>,
+    buttons: Mutex<HashSet<u8>>,
+}
 
 impl Default for Injector {
     fn default() -> Self {
@@ -123,7 +146,10 @@ impl Injector {
                 SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
             };
         });
-        Self
+        Self {
+            keys: Mutex::new(HashSet::new()),
+            buttons: Mutex::new(HashSet::new()),
+        }
     }
 
     /// Post one keyboard event.
@@ -139,6 +165,13 @@ impl Injector {
                 send_key(vk, true, false, None);
             }
             return;
+        }
+        if event.down {
+            if let Ok(mut keys) = self.keys.lock() {
+                keys.insert(event.usage);
+            }
+        } else if let Ok(mut keys) = self.keys.lock() {
+            keys.remove(&event.usage);
         }
         send_key(vk, !event.down, extended(event.usage), None);
     }
@@ -157,7 +190,15 @@ impl Injector {
         let combined = MOUSE_EVENT_FLAGS(
             MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0 | flags.0,
         );
-        send_mouse(combined, i32::from(event.x), i32::from(event.y), 0);
+        if event.down {
+            if let Ok(mut buttons) = self.buttons.lock() {
+                buttons.insert(event.button);
+            }
+        } else if let Ok(mut buttons) = self.buttons.lock() {
+            buttons.remove(&event.button);
+        }
+        let (x, y) = virtual_point(event.display, event.x, event.y);
+        send_mouse(combined, x, y, 0);
     }
 
     /// Post scroll deltas.
@@ -179,13 +220,68 @@ impl Injector {
         }
     }
 
+    /// Release every key and button this injector pressed.
+    pub fn release_all(&self) {
+        let keys: Vec<u16> = self
+            .keys
+            .lock()
+            .map(|mut keys| keys.drain().collect())
+            .unwrap_or_default();
+        for usage in keys {
+            if let Some(vk) = virtual_key(usage) {
+                send_key(vk, true, extended(usage), None);
+            }
+        }
+        let buttons: Vec<u8> = self
+            .buttons
+            .lock()
+            .map(|mut buttons| buttons.drain().collect())
+            .unwrap_or_default();
+        for button in buttons {
+            let flag = match button {
+                0 => MOUSEEVENTF_LEFTUP,
+                1 => MOUSEEVENTF_RIGHTUP,
+                _ => MOUSEEVENTF_MIDDLEUP,
+            };
+            send_mouse(flag, 0, 0, 0);
+        }
+    }
+
     /// Move the pointer without a click.
-    pub fn move_pointer(&self, _display: u32, x: u16, y: u16) {
+    pub fn move_pointer(&self, display: u32, x: u16, y: u16) {
         let flags = MOUSE_EVENT_FLAGS(
             MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0,
         );
-        send_mouse(flags, i32::from(x), i32::from(y), 0);
+        let (x, y) = virtual_point(display, x, y);
+        send_mouse(flags, x, y, 0);
     }
+}
+
+/// Map a normalized point on one display to virtual-desktop coordinates.
+#[allow(clippy::cast_possible_truncation)]
+fn virtual_point(display: u32, x: u16, y: u16) -> (i32, i32) {
+    let list = displays();
+    let chosen = list
+        .get(display as usize)
+        .or_else(|| list.iter().find(|item| item.primary))
+        .or_else(|| list.first());
+    let origin_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
+    let origin_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
+    let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
+    let Some(chosen) = chosen else {
+        return (i32::from(x), i32::from(y));
+    };
+    let px = f64::from(chosen.x)
+        + f64::from(x) / 65_535.0 * f64::from(chosen.width.saturating_sub(1).max(1));
+    let py = f64::from(chosen.y)
+        + f64::from(y) / 65_535.0 * f64::from(chosen.height.saturating_sub(1).max(1));
+    let nx = (px - f64::from(origin_x)) / f64::from(width) * 65_535.0;
+    let ny = (py - f64::from(origin_y)) / f64::from(height) * 65_535.0;
+    (
+        nx.round().clamp(0.0, 65_535.0) as i32,
+        ny.round().clamp(0.0, 65_535.0) as i32,
+    )
 }
 
 fn send_mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: u32) {
@@ -337,15 +433,16 @@ mod tests {
 use std::cell::RefCell;
 
 use ::windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
+use ::windows::Win32::System::Threading::GetCurrentThreadId;
 use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_MENU,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, SetCursorPos, SetWindowsHookExW, ShowCursor,
-    TranslateMessage, UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, PostThreadMessageW, SetCursorPos,
+    SetWindowsHookExW, ShowCursor, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG,
+    MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_RBUTTONUP, WM_SYSKEYDOWN,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -353,6 +450,18 @@ use crate::{EdgeEvent, EdgeSide};
 
 thread_local! {
     static EDGE: RefCell<Option<EdgeRuntime>> = RefCell::new(None);
+}
+
+static EDGE_THREAD: AtomicU32 = AtomicU32::new(0);
+
+/// Return the hook thread to local input and show its cursor.
+pub fn cancel_edge_capture() {
+    let id = EDGE_THREAD.load(Ordering::SeqCst);
+    if id != 0 {
+        unsafe {
+            let _ = PostThreadMessageW(id, WM_APP + 1, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 
 struct EdgeRuntime {
@@ -563,6 +672,14 @@ impl EdgeRuntime {
         true
     }
 
+    fn return_local(&mut self) {
+        self.remote = false;
+        self.entered = false;
+        self.show_cursor();
+        let _ = self.sender.send(EdgeEvent::ReleaseAll);
+        self.warp_center();
+    }
+
     fn warp_center(&mut self) {
         unsafe {
             let _ = SetCursorPos(self.center.x, self.center.y);
@@ -676,17 +793,28 @@ pub fn start_edge_capture(
                 }
             };
 
+            EDGE_THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+
             let mut message = MSG::default();
             loop {
                 let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
                 if result.0 <= 0 {
                     break;
                 }
+                if message.message == WM_APP + 1 {
+                    EDGE.with(|cell| {
+                        if let Some(edge) = cell.borrow_mut().as_mut() {
+                            edge.return_local();
+                        }
+                    });
+                    continue;
+                }
                 unsafe {
                     let _ = TranslateMessage(&message);
                     let _ = DispatchMessageW(&message);
                 }
             }
+            EDGE_THREAD.store(0, Ordering::SeqCst);
 
             unsafe {
                 let _ = UnhookWindowsHookEx(mouse);

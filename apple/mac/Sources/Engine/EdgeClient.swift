@@ -115,6 +115,13 @@ final class EdgeClient {
     private var cursorY: UInt16 = 32_768
     private var moveCount = 0
     private var cursorHidden = false
+    private var lease: UInt64 = 0
+    private var ownsLease = false
+    private var awaitingLease = false
+    private var pendingEnter: (UInt16, UInt16)?
+    private var lastGrant = Date()
+    private var controlTask: Task<Void, Never>?
+    private var renewalTask: Task<Void, Never>?
 
     init(target: TargetRecord, identity: Identity, side: ScreenEdge, display: UInt8 = 0) {
         self.target = target
@@ -132,6 +139,19 @@ final class EdgeClient {
     }
 
     func stop() {
+        if ownsLease, let sealed {
+            let ending = lease
+            Task {
+                try? await sealed.send(try Wire.encode(OutLeaseRelease(lease: ending)))
+            }
+        }
+        controlTask?.cancel()
+        controlTask = nil
+        renewalTask?.cancel()
+        renewalTask = nil
+        ownsLease = false
+        awaitingLease = false
+        pendingEnter = nil
         continuation?.finish()
         continuation = nil
         eventTask?.cancel()
@@ -242,9 +262,6 @@ final class EdgeClient {
             let sealed = ClientSealedChannel(channel: control, keys: keys)
             self.sealed = sealed
 
-            try await sealed.send(try Wire.encode(OutLeaseRequest(lease: 1)))
-            _ = try await sealed.receive()
-
             let udp = EdgeUDPSender(host: host, key: keys.inputClientToServer)
             udp.start()
             self.udp = udp
@@ -254,14 +271,6 @@ final class EdgeClient {
             let stream = AsyncStream<EdgeEvent> { continuation = $0 }
             self.continuation = continuation
 
-            let bounds = CGDisplayBounds(CGMainDisplayID())
-            let capture = EdgeCapture(side: side, bounds: bounds) { event in
-                continuation.yield(event)
-            }
-            try capture.start()
-            self.capture = capture
-            NSLog("meshlink edge capture started")
-
             eventTask = Task { [weak self] in
                 guard let self else { return }
                 for await event in stream {
@@ -269,26 +278,18 @@ final class EdgeClient {
                 }
             }
 
+            controlTask = Task { [weak self] in
+                await self?.readControl(sealed)
+            }
+            renewalTask = Task { [weak self] in
+                await self?.renewLoop()
+            }
+            try? await sealed.send(try Wire.encode(OutDisplayListRequest()))
+            installCapture()
+            NSLog("meshlink edge capture started")
+
             setState(.live)
             edgeLog.info("edge live with \(self.target.name, privacy: .public)")
-
-            Task { [weak self] in
-                do {
-                    try await sealed.send(try Wire.encode(OutDisplayListRequest()))
-                    let displayData = try await sealed.receive()
-                    guard
-                        Wire.tag(in: displayData) == "display_list",
-                        let list = try? Wire.decode(InDisplayList.self, from: displayData)
-                    else {
-                        return
-                    }
-                    await MainActor.run {
-                        self?.onDisplays?(list.displays)
-                    }
-                } catch {
-                    // A target that predates the display list simply times out.
-                }
-            }
         } catch {
             edgeLog.error("edge failed: \(error.localizedDescription, privacy: .public)")
             fail(error.localizedDescription)
@@ -302,18 +303,24 @@ final class EdgeClient {
             case .enter(let x, let y):
                 cursorX = normalized(x)
                 cursorY = normalized(y)
-                udp.sendMove(display: display, x: cursorX, y: cursorY)
-                if !cursorHidden {
-                    CGDisplayHideCursor(CGMainDisplayID())
-                    cursorHidden = true
+                if ownsLease {
+                    udp.sendMove(display: display, x: cursorX, y: cursorY)
+                } else if !awaitingLease {
+                    lease = max(lease &+ 1, UInt64(Date().timeIntervalSince1970 * 1000))
+                    awaitingLease = true
+                    pendingEnter = (cursorX, cursorY)
+                    try await sealed.send(try Wire.encode(OutLeaseRequest(lease: lease)))
+                    NSLog("meshlink edge requested pointer lease")
                 }
                 NSLog("meshlink edge enter x=%.3f y=%.3f", x, y)
             case .move(let x, let y):
                 cursorX = normalized(x)
                 cursorY = normalized(y)
+                guard ownsLease else { return }
                 udp.sendMove(display: display, x: cursorX, y: cursorY)
                 moveCount += 1
             case .button(let button, let down):
+                guard ownsLease else { return }
                 if down {
                     pressedButtons.insert(button)
                 } else {
@@ -331,10 +338,12 @@ final class EdgeClient {
                     )
                 )
             case .scroll(let dx, let dy):
+                guard ownsLease else { return }
                 try await sealed.send(
                     try Wire.encode(OutScroll(display: UInt32(display), dx: dx, dy: dy))
                 )
             case .key(let usage, let down):
+                guard ownsLease else { return }
                 if down {
                     pressedKeys.insert(usage)
                 } else {
@@ -344,13 +353,111 @@ final class EdgeClient {
                     try Wire.encode(OutKey(usage: usage, modifiers: 0, down: down))
                 )
             case .exit, .releaseAll:
+                if ownsLease {
+                    try await releaseAll(sealed)
+                    try await sealed.send(try Wire.encode(OutLeaseRelease(lease: lease)))
+                }
+                ownsLease = false
+                awaitingLease = false
+                pendingEnter = nil
                 showCursor()
-                try await releaseAll(sealed)
             }
         } catch {
             NSLog("meshlink edge send failed: %@", error.localizedDescription)
             fail(error.localizedDescription)
         }
+    }
+
+    private func readControl(_ sealed: ClientSealedChannel) async {
+        while !Task.isCancelled {
+            do {
+                let data = try await sealed.receive()
+                guard let tag = Wire.tag(in: data) else { continue }
+                switch tag {
+                case "lease_grant":
+                    let grant = try Wire.decode(ClientLeaseGrant.self, from: data)
+                    guard grant.lease == lease else { continue }
+                    ownsLease = true
+                    awaitingLease = false
+                    lastGrant = Date()
+                    if !cursorHidden {
+                        CGDisplayHideCursor(CGMainDisplayID())
+                        cursorHidden = true
+                    }
+                    if let pending = pendingEnter {
+                        pendingEnter = nil
+                        udp?.sendMove(display: display, x: pending.0, y: pending.1)
+                    }
+                case "lease_denied":
+                    let denied = try Wire.decode(ClientLeaseDenied.self, from: data)
+                    guard denied.lease == lease else { continue }
+                    returnLocal(denied.reason)
+                case "lease_revoke":
+                    let revoke = try Wire.decode(ClientLeaseRevoke.self, from: data)
+                    guard revoke.lease == lease else { continue }
+                    returnLocal(revoke.reason)
+                case "display_list":
+                    let list = try Wire.decode(InDisplayList.self, from: data)
+                    onDisplays?(list.displays)
+                case "error":
+                    let error = try Wire.decode(InError.self, from: data)
+                    edgeLog.error("target error \(error.code, privacy: .public)")
+                default:
+                    break
+                }
+            } catch {
+                if state == .live || state == .connecting {
+                    fail(error.localizedDescription)
+                }
+                return
+            }
+        }
+    }
+
+    private func renewLoop() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            guard let sealed else { return }
+            if ownsLease {
+                if Date().timeIntervalSince(lastGrant) > 1.5 {
+                    returnLocal("the pointer lease timed out")
+                    continue
+                }
+                try? await sealed.send(try Wire.encode(OutLeaseRequest(lease: lease)))
+            } else if awaitingLease {
+                try? await sealed.send(try Wire.encode(OutLeaseRequest(lease: lease)))
+            }
+        }
+    }
+
+    private func installCapture() {
+        guard let continuation else { return }
+        let bounds = CGDisplayBounds(CGMainDisplayID())
+        let capture = EdgeCapture(side: side, bounds: bounds) { event in
+            continuation.yield(event)
+        }
+        do {
+            try capture.start()
+            self.capture = capture
+        } catch {
+            fail(error.localizedDescription)
+        }
+    }
+
+    private func returnLocal(_ reason: String) {
+        ownsLease = false
+        awaitingLease = false
+        pendingEnter = nil
+        pressedKeys.removeAll()
+        pressedButtons.removeAll()
+        showCursor()
+        capture?.stop()
+        capture = nil
+        let bounds = CGDisplayBounds(CGMainDisplayID())
+        CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
+        installCapture()
+        NSLog("meshlink edge returned local: %@", reason)
     }
 
     private func releaseAll(_ sealed: ClientSealedChannel) async throws {

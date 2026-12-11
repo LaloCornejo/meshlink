@@ -82,6 +82,8 @@ pub enum ControlMessage {
     AuthOk(AuthOk),
     LeaseRequest(LeaseRequest),
     LeaseGrant(LeaseGrant),
+    LeaseDenied(LeaseDenied),
+    LeaseRevoke(LeaseRevoke),
     LeaseRelease(LeaseRelease),
     DisplayList(DisplayList),
     DisplayListRequest,
@@ -170,6 +172,19 @@ pub struct LeaseGrant {
     pub lease: u64,
     pub owner: String,
     pub ttl_ms: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseDenied {
+    pub lease: u64,
+    pub owner: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseRevoke {
+    pub lease: u64,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
