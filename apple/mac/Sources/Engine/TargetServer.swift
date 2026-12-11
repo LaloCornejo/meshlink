@@ -88,6 +88,7 @@ final class TargetSession: @unchecked Sendable {
     private let targetName: String
     private var sealed: ServerSealedChannel?
     private var inputKey: Data?
+    private var mediaKey: Data?
     private var transfers: [UInt64: FileTransfer] = [:]
     private var authenticatedPeer: StoredPeer?
     private var notified = false
@@ -96,6 +97,8 @@ final class TargetSession: @unchecked Sendable {
     var onAuthenticated: ((StoredPeer, Data) -> Void)?
     var onClosed: ((StoredPeer) -> Void)?
     var onLease: ((Bool) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, Data) -> Void)?
+    var onVideoStop: (() -> Void)?
 
     init(
         connection: WebSocketConnection,
@@ -125,6 +128,7 @@ final class TargetSession: @unchecked Sendable {
             let (peer, keys) = try await authenticate()
             authenticatedPeer = peer
             inputKey = keys.inputClientToServer
+            mediaKey = keys.mediaServerToClient
             let channel = ServerSealedChannel(connection: connection, keys: keys)
             sealed = channel
             onAuthenticated?(peer, keys.inputClientToServer)
@@ -327,6 +331,25 @@ final class TargetSession: @unchecked Sendable {
                 guard owned else { continue }
                 let text = try Wire.decode(InText.self, from: data)
                 injector.text(text.text)
+            case "video_start":
+                let video = try Wire.decode(InVideoStart.self, from: data)
+                guard CGPreflightScreenCaptureAccess() else {
+                    _ = CGRequestScreenCaptureAccess()
+                    try await sendSealed(
+                        OutError(
+                            code: "permission",
+                            message: "Screen Recording permission is required"
+                        ),
+                        channel
+                    )
+                    continue
+                }
+                if video.codec == nil || video.codec == "mjpeg", let mediaKey {
+                    onVideoStart?(video.fps, video.quality, mediaKey)
+                }
+            case "video_stop":
+                _ = try? Wire.decode(InVideoStop.self, from: data)
+                onVideoStop?()
             case "clipboard_request":
                 let request = try Wire.decode(InClipboardRequest.self, from: data)
                 try await sendClipboard(request, channel)
@@ -531,6 +554,8 @@ final class TargetServer {
     var onState: ((TargetState) -> Void)?
     var onSessions: ((Set<String>) -> Void)?
     var onLease: ((Bool) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, Data) -> Void)?
+    var onVideoStop: (() -> Void)?
     private var inboundLeaseActive = false
 
     private let identity: Identity
@@ -543,6 +568,7 @@ final class TargetServer {
     private var sessions: [String: TargetSession] = [:]
     private var homeTimer: Timer?
     private var homeLatch = false
+    private var videoSender: ScreenSender?
 
     let controlPort: UInt16 = 47_800
     let dataPort: UInt16 = 47_801
@@ -562,9 +588,10 @@ final class TargetServer {
         let udp = UDPServer()
         let input = self.input
         let injector = self.injector
-        udp.onDatagram = { datagram in
+        udp.onDatagram = { datagram, source in
             guard let packet = input.open(datagram), packet.kind == 0 else { return }
             injector.move(display: packet.display, x: packet.x, y: packet.y)
+            udp.remember(source)
         }
         udp.onError = { [weak self] message in
             Task { @MainActor in self?.setState(.failed(message)) }
@@ -607,6 +634,7 @@ final class TargetServer {
         sessions.values.forEach { $0.cancel() }
         sessions.removeAll()
         input.clear()
+        stopVideo()
         _ = lease.revoke()
         onSessions?([])
         setState(.stopped)
@@ -637,6 +665,7 @@ final class TargetServer {
                 self.input.deactivate(peer: peer.deviceID)
                 self.lease.release(peer: peer.deviceID)
                 self.leaseChanged(false)
+                self.stopVideo()
                 self.onSessions?(Set(self.sessions.keys))
             }
         }
@@ -645,9 +674,33 @@ final class TargetServer {
                 self?.leaseChanged(active)
             }
         }
+        session.onVideoStart = { [weak self] fps, quality, key in
+            Task { @MainActor in
+                self?.startVideo(fps: fps, quality: quality, key: key)
+            }
+        }
+        session.onVideoStop = { [weak self] in
+            Task { @MainActor in
+                self?.stopVideo()
+            }
+        }
         Task {
             await session.run()
         }
+    }
+
+    private func startVideo(fps: UInt8, quality: UInt8, key: Data) {
+        guard let udp else { return }
+        videoSender?.stop()
+        let sender = ScreenSender(udp: udp, key: key)
+        sender.start(fps: fps, quality: quality)
+        videoSender = sender
+        targetLog.info("screen stream started")
+    }
+
+    private func stopVideo() {
+        videoSender?.stop()
+        videoSender = nil
     }
 
     private func leaseChanged(_ active: Bool) {

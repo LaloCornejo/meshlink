@@ -9,6 +9,7 @@ final class UDPInputSender {
     private let sealer: InputDatagramSealer
     private let queue = DispatchQueue(label: "com.meshlink.udp")
     private var sequence: UInt32 = 0
+    var onMedia: ((Data) -> Void)?
 
     init(host: String, key: Data) {
         self.sealer = InputDatagramSealer(key: key)
@@ -21,6 +22,19 @@ final class UDPInputSender {
 
     func start() {
         connection.start(queue: queue)
+        receive()
+    }
+
+    private func receive() {
+        connection.receiveMessage { [weak self] data, _, _, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                self.onMedia?(data)
+            }
+            if error == nil {
+                self.receive()
+            }
+        }
     }
 
     func stop() {

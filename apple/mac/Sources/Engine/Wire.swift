@@ -220,6 +220,14 @@ struct InClipboardData: Decodable {
     let data: String
 }
 
+struct InVideoStart: Decodable {
+    let fps: UInt8
+    let quality: UInt8
+    let codec: String?
+}
+
+struct InVideoStop: Decodable {}
+
 struct OutClipboardRequest: Encodable {
     let t = "clipboard_request"
     let kind: String

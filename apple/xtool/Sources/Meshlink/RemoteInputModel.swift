@@ -33,10 +33,15 @@ final class RemoteInputModel: ObservableObject {
     @Published private(set) var cursor = CGPoint(x: 0.5, y: 0.5)
     @Published private(set) var notice: String?
     @Published private(set) var connected = true
+    @Published private(set) var frame: UIImage?
 
     private let control: SealedChannel
     private let udp: UDPInputSender
+    private let mediaOpener: MediaOpener
     private let feedback = UIImpactFeedbackGenerator(style: .light)
+    private var frameBuffer = Data()
+    private var frameTimestamp: UInt32 = 0
+    private var hasFrameTimestamp = false
     private var hardwareModifiers: Set<UInt16> = []
     private var keepalive: Task<Void, Never>?
     private var reader: Task<Void, Never>?
@@ -51,8 +56,19 @@ final class RemoteInputModel: ObservableObject {
         self.peer = remote.peer
         self.control = remote.control
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
+        self.mediaOpener = MediaOpener(key: remote.mediaKey)
+        self.udp.onMedia = { [weak self] data in
+            Task { @MainActor in
+                self?.ingestMedia(data)
+            }
+        }
         self.udp.start()
         self.feedback.prepare()
+        Task {
+            try? await self.control.send(
+                try WireCodec.encode(VideoStartOut(fps: 15, quality: 55, codec: "mjpeg"))
+            )
+        }
         startKeepalive()
         startLease()
     }
@@ -71,6 +87,11 @@ final class RemoteInputModel: ObservableObject {
             }
         }
         ownsLease = false
+        frame = nil
+        frameBuffer.removeAll()
+        Task {
+            try? await control.send(try WireCodec.encode(VideoStopOut()))
+        }
         for waiter in waiters {
             waiter.resume(returning: nil)
         }
@@ -96,6 +117,11 @@ final class RemoteInputModel: ObservableObject {
                         guard grant.lease == self.lease else { continue }
                         self.ownsLease = true
                         self.lastGrant = Date()
+                        self.udp.sendMove(
+                            display: 0,
+                            x: self.normalized(self.cursor.x),
+                            y: self.normalized(self.cursor.y)
+                        )
                         if self.notice?.contains("pointer") == true {
                             self.notice = nil
                         }
@@ -137,6 +163,26 @@ final class RemoteInputModel: ObservableObject {
             try? await self.control.send(
                 try WireCodec.encode(LeaseRequestOut(lease: self.lease))
             )
+        }
+    }
+
+    private func ingestMedia(_ data: Data) {
+        guard let (header, payload) = try? mediaOpener.open(data), header.kind == 0 else {
+            return
+        }
+        if !hasFrameTimestamp || header.timestampMS != frameTimestamp {
+            frameBuffer.removeAll(keepingCapacity: true)
+            frameTimestamp = header.timestampMS
+            hasFrameTimestamp = true
+        }
+        frameBuffer.append(payload)
+        guard frameBuffer.count < 12_000_000 else {
+            frameBuffer.removeAll()
+            return
+        }
+        if header.flags & 2 != 0, let image = UIImage(data: frameBuffer) {
+            frame = image
+            frameBuffer.removeAll(keepingCapacity: true)
         }
     }
 

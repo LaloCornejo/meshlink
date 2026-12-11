@@ -148,8 +148,9 @@ final class UDPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var descriptor: Int32 = -1
     private var source: DispatchSourceRead?
+    private var lastSource: sockaddr_in?
 
-    var onDatagram: ((Data) -> Void)?
+    var onDatagram: ((Data, sockaddr_in) -> Void)?
     var onError: ((String) -> Void)?
 
     func start(port: UInt16) throws {
@@ -203,17 +204,53 @@ final class UDPServer: @unchecked Sendable {
         source?.cancel()
     }
 
+    func remember(_ source: sockaddr_in) {
+        lock.lock()
+        lastSource = source
+        lock.unlock()
+    }
+
+    /// Send a media datagram to the last authenticated input source.
+    func sendMedia(_ data: Data) {
+        lock.lock()
+        let fd = descriptor
+        let source = lastSource
+        lock.unlock()
+        guard fd >= 0, var source else { return }
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            withUnsafePointer(to: &source) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    _ = sendto(
+                        fd,
+                        base,
+                        data.count,
+                        0,
+                        $0,
+                        socklen_t(MemoryLayout<sockaddr_in>.size)
+                    )
+                }
+            }
+        }
+    }
+
     private func drain() {
         var buffer = [UInt8](repeating: 0, count: 2_048)
         while true {
-            let count = recv(descriptor, &buffer, buffer.count, 0)
+            var source = sockaddr_in()
+            var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let count = withUnsafeMutablePointer(to: &source) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    recvfrom(descriptor, &buffer, buffer.count, 0, $0, &length)
+                }
+            }
             if count <= 0 {
                 if count < 0, errno != EAGAIN, errno != EWOULDBLOCK {
                     onError?(String(cString: strerror(errno)))
                 }
                 return
             }
-            onDatagram?(Data(buffer[0 ..< count]))
+            onDatagram?(Data(buffer[0 ..< count]), source)
         }
     }
 }

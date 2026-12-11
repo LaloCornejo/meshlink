@@ -24,6 +24,17 @@ struct RemoteView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
+                if let frame = model.frame {
+                    Image(uiImage: frame)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 8)
+                        .padding(.top, 8)
+                }
+
                 TrackpadSurface(
                     onMove: { delta, size in
                         model.move(by: delta, in: size)
@@ -43,7 +54,7 @@ struct RemoteView: View {
                 )
                 .background(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.white.opacity(0.035))
+                        .fill(Color.black.opacity(model.frame == nil ? 0.035 : 0.10))
                         .overlay(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .stroke(Color.white.opacity(0.07), lineWidth: 1)

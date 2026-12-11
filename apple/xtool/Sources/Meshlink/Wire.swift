@@ -146,6 +146,17 @@ struct LeaseReleaseOut: Encodable {
     let lease: UInt64
 }
 
+struct VideoStartOut: Encodable {
+    let t = "video_start"
+    let fps: UInt8
+    let quality: UInt8
+    let codec: String
+}
+
+struct VideoStopOut: Encodable {
+    let t = "video_stop"
+}
+
 struct LeaseGrantIn: Decodable {
     let lease: UInt64
     let owner: String
