@@ -140,6 +140,7 @@ export function App() {
           onStopEdge={() => void act(api.stopEdge)}
           onSendClipboard={() => void act(api.sendClipboard)}
           onFetchClipboard={() => void act(api.fetchClipboard)}
+          onSendFile={(path) => void act(() => api.sendFile(path))}
           onUnpair={(deviceId) => {
             setSelectedId(null);
             void act(() => api.unpair(deviceId));

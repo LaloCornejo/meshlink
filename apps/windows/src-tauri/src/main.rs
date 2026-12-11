@@ -33,6 +33,7 @@ fn main() {
             commands::stop_edge,
             commands::send_clipboard,
             commands::fetch_clipboard,
+            commands::send_file,
             commands::save_layout,
             commands::load_layout,
             commands::activity,

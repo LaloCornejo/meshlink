@@ -20,6 +20,7 @@ export const api = {
   stopEdge: () => invoke<void>("stop_edge"),
   sendClipboard: () => invoke<void>("send_clipboard"),
   fetchClipboard: () => invoke<void>("fetch_clipboard"),
+  sendFile: (path: string) => invoke<void>("send_file", { path }),
   saveLayout: (settings: LayoutSettings) =>
     invoke<void>("save_layout", { settings }),
   loadLayout: () => invoke<LayoutSettings>("load_layout"),

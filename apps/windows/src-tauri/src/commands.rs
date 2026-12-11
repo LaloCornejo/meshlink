@@ -149,6 +149,15 @@ pub fn fetch_clipboard(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn send_file(app: AppHandle, path: String) -> Result<(), String> {
+    let path = path.trim();
+    if path.is_empty() || path.contains('\n') || path.contains('\r') {
+        return Err("Choose a file path first.".to_owned());
+    }
+    engine::edge_command(&app, &format!("file-send {path}"))
+}
+
+#[tauri::command]
 pub fn save_layout(settings: LayoutSettings) -> Result<(), String> {
     state::save_layout(&settings.sanitized())
 }

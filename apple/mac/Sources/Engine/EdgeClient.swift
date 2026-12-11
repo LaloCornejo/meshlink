@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import CryptoKit
 import Foundation
 import MeshlinkKit
 import Network
@@ -102,6 +103,7 @@ final class EdgeClient {
     var onLease: ((Bool) -> Void)?
     var onLayout: ((InLayout) -> Void)?
     var onClipboard: ((String) -> Void)?
+    var onFile: ((String) -> Void)?
 
     private let target: TargetRecord
     private let identity: Identity
@@ -129,6 +131,10 @@ final class EdgeClient {
     private var controlTask: Task<Void, Never>?
     private var renewalTask: Task<Void, Never>?
     private var layoutTask: Task<Void, Never>?
+    private var fileAccepts: [UInt64: CheckedContinuation<UInt64, Never>] = [:]
+    private var fileDones: [UInt64: CheckedContinuation<Void, Never>] = [:]
+    private var pendingAccepts: [UInt64: UInt64] = [:]
+    private var pendingDones: Set<UInt64> = []
 
     init(target: TargetRecord, identity: Identity, side: ScreenEdge, display: UInt8 = 0) {
         self.target = target
@@ -417,6 +423,20 @@ final class EdgeClient {
                 case "layout":
                     let layout = try Wire.decode(InLayout.self, from: data)
                     onLayout?(layout)
+                case "file_accept":
+                    let accept = try Wire.decode(InFileAccept.self, from: data)
+                    if let continuation = fileAccepts.removeValue(forKey: accept.transferID) {
+                        continuation.resume(returning: accept.offset)
+                    } else {
+                        pendingAccepts[accept.transferID] = accept.offset
+                    }
+                case "file_done":
+                    let done = try Wire.decode(InFileDone.self, from: data)
+                    if let continuation = fileDones.removeValue(forKey: done.transferID) {
+                        continuation.resume()
+                    } else {
+                        pendingDones.insert(done.transferID)
+                    }
                 case "clipboard_data":
                     let clipboard = try Wire.decode(InClipboardData.self, from: data)
                     guard let payload = Data(base64Encoded: clipboard.data) else {
@@ -492,6 +512,81 @@ final class EdgeClient {
         CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
         installCapture()
         NSLog("meshlink edge returned local: %@", reason)
+    }
+
+    func sendFile(_ url: URL) {
+        guard let sealed else {
+            onFile?("Start edge control first.")
+            return
+        }
+        Task {
+            await performSend(url, sealed)
+        }
+    }
+
+    private func performSend(_ url: URL, _ sealed: ClientSealedChannel) async {
+        guard let data = try? await Task.detached(operation: { try Data(contentsOf: url) }).value else {
+            onFile?("Cannot read \(url.lastPathComponent).")
+            return
+        }
+        let digest = SHA256.hash(data: data)
+            .map { String(format: "%02x", $0) }
+            .joined()
+        let transferID = UInt64(Date().timeIntervalSince1970 * 1000)
+        let name = url.lastPathComponent
+        do {
+            try await sealed.send(
+                try Wire.encode(
+                    OutFileOffer(
+                        transferID: transferID,
+                        name: name,
+                        size: UInt64(data.count),
+                        sha256: digest
+                    )
+                )
+            )
+            let offset = await acceptOffset(transferID)
+            var cursor = Int(offset)
+            while cursor < data.count {
+                let end = min(cursor + 262_144, data.count)
+                try await sealed.send(
+                    try Wire.encode(
+                        OutFileChunk(
+                            transferID: transferID,
+                            offset: UInt64(cursor),
+                            data: data[cursor ..< end].base64EncodedString()
+                        )
+                    )
+                )
+                cursor = end
+                onFile?("\(name) \(cursor * 100 / max(data.count, 1))%")
+            }
+            try await sealed.send(
+                try Wire.encode(OutFileDone(transferID: transferID, sha256: digest))
+            )
+            await waitDone(transferID)
+            onFile?("File sent and checksum verified.")
+        } catch {
+            onFile?("File send failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func acceptOffset(_ transferID: UInt64) async -> UInt64 {
+        if let offset = pendingAccepts.removeValue(forKey: transferID) {
+            return offset
+        }
+        return await withCheckedContinuation { continuation in
+            fileAccepts[transferID] = continuation
+        }
+    }
+
+    private func waitDone(_ transferID: UInt64) async {
+        if pendingDones.remove(transferID) != nil {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            fileDones[transferID] = continuation
+        }
     }
 
     func sendClipboard() {

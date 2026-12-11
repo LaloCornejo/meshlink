@@ -1,7 +1,8 @@
 //! Edge controller: capture local input and forward it to a paired neighbor.
 
 use std::collections::HashSet;
-use std::io::BufRead;
+use std::io::{BufRead, Read, Seek, SeekFrom};
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -15,10 +16,11 @@ use meshlink_input::{EdgeEvent, EdgeSide};
 use meshlink_net::input::InputSealer;
 use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
-    AuthResponse, ButtonEvent, ClipboardData, ClipboardRequest, ControlMessage, Hello, InputKind,
-    InputPacket, KeyEvent, LeaseDenied, LeaseGrant, LeaseRelease, LeaseRequest, LeaseRevoke,
-    ScrollEvent, PROTOCOL_VERSION,
+    AuthResponse, ButtonEvent, ClipboardData, ClipboardRequest, ControlMessage, FileChunk,
+    FileDone, FileOffer, Hello, InputKind, InputPacket, KeyEvent, LeaseDenied, LeaseGrant,
+    LeaseRelease, LeaseRequest, LeaseRevoke, ScrollEvent, PROTOCOL_VERSION,
 };
+use sha2::{Digest, Sha256};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
@@ -34,6 +36,7 @@ enum EdgeCommand {
     Stop,
     ClipboardSend,
     ClipboardGet,
+    FileSend(String),
 }
 
 /// Run an edge session until stopped.
@@ -93,11 +96,17 @@ pub async fn run(side_name: &str) -> Result<()> {
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines().map_while(Result::ok) {
-            let command = match line.trim() {
-                "stop" => EdgeCommand::Stop,
-                "clipboard-send" => EdgeCommand::ClipboardSend,
-                "clipboard-get" => EdgeCommand::ClipboardGet,
-                _ => continue,
+            let trimmed = line.trim();
+            let command = if trimmed == "stop" {
+                EdgeCommand::Stop
+            } else if trimmed == "clipboard-send" {
+                EdgeCommand::ClipboardSend
+            } else if trimmed == "clipboard-get" {
+                EdgeCommand::ClipboardGet
+            } else if let Some(path) = trimmed.strip_prefix("file-send ") {
+                EdgeCommand::FileSend(path.to_owned())
+            } else {
+                continue;
             };
             let stop = matches!(command, EdgeCommand::Stop);
             if command_tx.blocking_send(command).is_err() {
@@ -329,6 +338,12 @@ pub async fn run(side_name: &str) -> Result<()> {
                             .await?;
                         println!("clipboard requested");
                     }
+                    Some(EdgeCommand::FileSend(path)) => {
+                        match send_file(&mut control, Path::new(&path)).await {
+                            Ok(()) => {}
+                            Err(error) => println!("file error: {error:#}"),
+                        }
+                    }
                 }
             }
         }
@@ -343,6 +358,93 @@ pub async fn run(side_name: &str) -> Result<()> {
             .await?;
     }
     Ok(())
+}
+
+async fn send_file(control: &mut ClientControl, path: &Path) -> Result<()> {
+    let path = path.to_path_buf();
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("file")
+        .to_owned();
+    let hash_path = path.clone();
+    let (size, digest) = tokio::task::spawn_blocking(move || hash_file(&hash_path)).await??;
+    let transfer_id = u64::from(now_ms());
+    control
+        .send(&ControlMessage::FileOffer(FileOffer {
+            transfer_id,
+            name: name.clone(),
+            size,
+            sha256: digest.clone(),
+        }))
+        .await?;
+    let offset = loop {
+        match control.recv().await? {
+            ControlMessage::FileAccept(accept) if accept.transfer_id == transfer_id => {
+                break accept.offset;
+            }
+            ControlMessage::Error(error) => {
+                bail!("file offer: {} {}", error.code, error.message);
+            }
+            _ => {}
+        }
+    };
+    let mut file = std::fs::File::open(&path).context("open file")?;
+    if offset > 0 {
+        file.seek(SeekFrom::Start(offset))?;
+    }
+    let mut buffer = vec![0_u8; 262_144];
+    let mut sent = offset;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        control
+            .send(&ControlMessage::FileChunk(FileChunk {
+                transfer_id,
+                offset: sent,
+                data: STANDARD.encode(&buffer[..read]),
+            }))
+            .await?;
+        sent += u64::try_from(read).unwrap_or(u64::MAX);
+        println!("file {name} {}%", sent.saturating_mul(100) / size.max(1));
+    }
+    control
+        .send(&ControlMessage::FileDone(FileDone {
+            transfer_id,
+            sha256: digest,
+        }))
+        .await?;
+    loop {
+        match control.recv().await? {
+            ControlMessage::FileDone(done) if done.transfer_id == transfer_id => {
+                println!("file sent: {name}");
+                break;
+            }
+            ControlMessage::Error(error) => {
+                bail!("file send: {} {}", error.code, error.message);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn hash_file(path: &Path) -> Result<(u64, String)> {
+    let mut file = std::fs::File::open(path).context("open file for hash")?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 65_536];
+    let mut size = 0_u64;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        size += u64::try_from(read).unwrap_or(u64::MAX);
+    }
+    Ok((size, hex::encode(hasher.finalize())))
 }
 
 async fn send_move(

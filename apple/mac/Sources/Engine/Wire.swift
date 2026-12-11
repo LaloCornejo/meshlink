@@ -231,6 +231,46 @@ struct OutClipboardData: Encodable {
     let data: String
 }
 
+struct OutFileOffer: Encodable {
+    let t = "file_offer"
+    let transferID: UInt64
+    let name: String
+    let size: UInt64
+    let sha256: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case name
+        case size
+        case sha256
+    }
+}
+
+struct InFileAccept: Decodable {
+    let transferID: UInt64
+    let offset: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case transferID = "transfer_id"
+        case offset
+    }
+}
+
+struct OutFileChunk: Encodable {
+    let t = "file_chunk"
+    let transferID: UInt64
+    let offset: UInt64
+    let data: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case transferID = "transfer_id"
+        case offset
+        case data
+    }
+}
+
 struct InFileOffer: Decodable {
     let transferID: UInt64
     let name: String

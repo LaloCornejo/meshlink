@@ -61,6 +61,22 @@ struct InspectorView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 5)
                     }
+
+                    Hairline()
+                        .padding(.vertical, 20)
+
+                    MicroLabel("Files")
+                    edgeButton("Send file", filled: false) {
+                        model.sendFile()
+                    }
+                    .padding(.top, 9)
+                    if let notice = model.fileNotice {
+                        Text(notice)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.faint)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 5)
+                    }
                 }
 
                 Hairline()

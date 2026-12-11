@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published var edgePlateID: String?
     @Published var edgeNotice: String?
     @Published var clipboardNotice: String?
+    @Published var fileNotice: String?
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
@@ -300,6 +301,9 @@ final class AppModel: ObservableObject {
         client.onClipboard = { [weak self] message in
             self?.clipboardNotice = message
         }
+        client.onFile = { [weak self] message in
+            self?.fileNotice = message
+        }
         client.onState = { [weak self] state in
             guard let self else { return }
             self.edgeState = state
@@ -342,6 +346,21 @@ final class AppModel: ObservableObject {
             return
         }
         edgeClient.sendClipboard()
+    }
+
+    func sendFile() {
+        guard let edgeClient else {
+            fileNotice = "Start edge control first."
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            edgeClient.sendFile(url)
+        }
     }
 
     func fetchClipboard() {

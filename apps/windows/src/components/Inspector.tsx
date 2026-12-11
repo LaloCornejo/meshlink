@@ -25,6 +25,7 @@ interface InspectorProps {
   onStopEdge: () => void;
   onSendClipboard: () => void;
   onFetchClipboard: () => void;
+  onSendFile: (path: string) => void;
   onUnpair: (deviceId: string) => void;
 }
 
@@ -65,9 +66,11 @@ export function Inspector({
   onStopEdge,
   onSendClipboard,
   onFetchClipboard,
+  onSendFile,
   onUnpair,
 }: InspectorProps) {
   const [confirmForget, setConfirmForget] = useState(false);
+  const [filePath, setFilePath] = useState("");
 
   useEffect(() => {
     setConfirmForget(false);
@@ -263,6 +266,31 @@ export function Inspector({
           </div>
           <p className="inspector-note">
             Send puts the PC clipboard on the Mac. Receive copies the Mac clipboard here.
+          </p>
+
+          <div className="hairline inspector__hairline" />
+          <p className="micro">Files</p>
+          <input
+            className="file-input"
+            onChange={(event) => setFilePath(event.target.value)}
+            placeholder="C:\path\to\file.zip"
+            spellCheck={false}
+            type="text"
+            value={filePath}
+          />
+          <button
+            className="secondary-button"
+            disabled={!status.edgeRunning || !filePath.trim()}
+            onClick={() => {
+              onSendFile(filePath.trim());
+              setFilePath("");
+            }}
+            type="button"
+          >
+            Send file
+          </button>
+          <p className="inspector-note">
+            The Mac writes received files to Downloads/meshlink.
           </p>
         </>
       )}
