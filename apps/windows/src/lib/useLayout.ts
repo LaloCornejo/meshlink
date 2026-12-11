@@ -23,6 +23,9 @@ export function useLayout(status: Status | null) {
           positions: {},
           edgeOverride: "auto",
           resolvedSide: "right",
+          macWidth: 1512,
+          macHeight: 982,
+          revision: 0,
         };
         setLayout(fallback);
         saved.current = JSON.stringify(fallback);
@@ -36,7 +39,7 @@ export function useLayout(status: Status | null) {
     if (!status || !layout) return;
     const next = reconcileLayout(layout, status);
     if (next !== layout) {
-      setLayout(next);
+      setLayout({ ...next, revision: Date.now() });
     }
   }, [status, layout]);
 
@@ -55,10 +58,31 @@ export function useLayout(status: Status | null) {
     return () => clearTimeout(timer);
   }, [layout]);
 
+  useEffect(() => {
+    const timer = setInterval(() => {
+      api
+        .loadLayout()
+        .then((remote) => {
+          setLayout((current) => {
+            if (!current) return remote;
+            if (remote.revision > current.revision) {
+              saved.current = JSON.stringify(remote);
+              return remote;
+            }
+            return current;
+          });
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => clearInterval(timer);
+  }, []);
+
   const arrange = useCallback(() => {
     if (!status) return;
     setLayout((previous) =>
-      previous ? reconcileLayout(previous, status, true) : previous,
+      previous
+        ? { ...reconcileLayout(previous, status, true), revision: Date.now() }
+        : previous,
     );
   }, [status]);
 
@@ -73,6 +97,7 @@ export function useLayout(status: Status | null) {
       }
       return {
         ...previous,
+        revision: Date.now(),
         positions: {
           ...previous.positions,
           [id]: { x: nextX, y: nextY },
@@ -84,7 +109,9 @@ export function useLayout(status: Status | null) {
   const setEdgeOverride = useCallback(
     (value: LayoutSettings["edgeOverride"]) => {
       setLayout((previous) =>
-        previous ? { ...previous, edgeOverride: value } : previous,
+        previous
+          ? { ...previous, edgeOverride: value, revision: Date.now() }
+          : previous,
       );
     },
     [],

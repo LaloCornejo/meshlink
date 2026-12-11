@@ -35,6 +35,9 @@ final class AppModel: ObservableObject {
     private var edgeClient: EdgeClient?
     private var edgeSuppressed = false
     private var remotePaused = false
+    private var remoteLayout: InLayout?
+    private var layoutRevision: UInt64 = 0
+    private var lastLayoutSignature = ""
     private var menuBar: MenuBarController?
 
     init() {
@@ -102,6 +105,7 @@ final class AppModel: ObservableObject {
         draggedID = nil
         dockGuide = nil
         save()
+        syncLayout()
         autoStartEdgeIfNeeded()
     }
 
@@ -121,6 +125,7 @@ final class AppModel: ObservableObject {
             selectedID = selectedID ?? "local"
         }
         save()
+        syncLayout()
     }
 
     // MARK: Permissions
@@ -288,6 +293,9 @@ final class AppModel: ObservableObject {
         client.onLease = { [weak self] active in
             self?.edgeLeaseChanged(active)
         }
+        client.onLayout = { [weak self] layout in
+            self?.applyRemoteLayout(layout)
+        }
         client.onState = { [weak self] state in
             guard let self else { return }
             self.edgeState = state
@@ -387,6 +395,13 @@ final class AppModel: ObservableObject {
 
     private func mergeTargets() {
         targets = TargetStore.load()
+        let targetIDs = Set(targets.map(\.deviceID))
+        for index in plates.indices.reversed() where plates[index].id.hasPrefix("peer:") {
+            let peerID = String(plates[index].id.dropFirst("peer:".count))
+            if targetIDs.contains(peerID) {
+                plates.remove(at: index)
+            }
+        }
         for target in targets {
             let id = "target:\(target.deviceID)"
             let hasDisplays = plates.contains {
@@ -459,7 +474,8 @@ final class AppModel: ObservableObject {
                     online: active,
                     carriesPointer: true,
                     carriesKeyboard: true,
-                    address: target.url
+                    address: target.url,
+                    displayID: display.id
                 )
             )
         }
@@ -467,7 +483,72 @@ final class AppModel: ObservableObject {
            !plates.contains(where: { $0.id == firstSelected }) {
             selectedID = targetPrefix
         }
+        if let remoteLayout {
+            applyPositions(remoteLayout)
+        }
         save()
+    }
+
+    private func applyRemoteLayout(_ layout: InLayout) {
+        let accepted = layout.revision > layoutRevision
+            || (layout.revision == 0 && layoutRevision == 0)
+        guard accepted else {
+            if layoutRevision > layout.revision {
+                syncLayout()
+            }
+            return
+        }
+        remoteLayout = layout
+        layoutRevision = layout.revision
+        applyPositions(layout)
+        save()
+    }
+
+    private func applyPositions(_ layout: InLayout) {
+        for (key, point) in layout.positions {
+            if key == "mac:\(fingerprint)",
+               let index = plates.firstIndex(where: \.isLocal)
+            {
+                plates[index].x = point.x
+                plates[index].y = point.y
+            } else if key.hasPrefix("screen:"),
+                      let displayID = UInt32(key.dropFirst("screen:".count)),
+                      let index = plates.firstIndex(where: { $0.displayID == displayID })
+            {
+                plates[index].x = point.x
+                plates[index].y = point.y
+            }
+        }
+    }
+
+    private func syncLayout() {
+        guard let local = plates.first(where: \.isLocal), fingerprint != "········" else { return }
+        var positions: [String: SharedPoint] = [
+            "mac:\(fingerprint)": SharedPoint(x: local.x, y: local.y)
+        ]
+        for plate in plates where plate.id.hasPrefix("target:") {
+            if let displayID = plate.displayID {
+                positions["screen:\(displayID)"] = SharedPoint(x: plate.x, y: plate.y)
+            }
+        }
+        let body = positions
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value.x),\($0.value.y)" }
+            .joined(separator: ";")
+        let signature = "\(local.screenWidth)x\(local.screenHeight)|\(body)"
+        guard signature != lastLayoutSignature else { return }
+        lastLayoutSignature = signature
+        let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        layoutRevision = max(layoutRevision, now)
+        remoteLayout = nil
+        let layout = InLayout(
+            revision: now,
+            macWidth: UInt32(max(local.screenWidth, 320)),
+            macHeight: UInt32(max(local.screenHeight, 240)),
+            positions: positions,
+            edgeOverride: "auto"
+        )
+        edgeClient?.sendLayout(layout)
     }
 
     private func targetNames() -> Set<String> {
@@ -497,8 +578,12 @@ final class AppModel: ObservableObject {
     private func merge(peers: [Peer]) {
         let localAddresses = LocalAddresses.v4()
         let pairedNames = targetNames()
+        let targetIDs = Set(TargetStore.load().map(\.deviceID))
         let visible = peers.filter { peer in
-            !pairedNames.contains(peer.name)
+            if let deviceID = peer.txt?.deviceID, targetIDs.contains(deviceID) {
+                return false
+            }
+            return !pairedNames.contains(peer.name)
                 && !peer.addresses.contains {
                     localAddresses.contains($0) || $0 == "127.0.0.1" || $0 == "::1"
                 }
@@ -507,7 +592,7 @@ final class AppModel: ObservableObject {
 
         var nextX = (plates.map { $0.frame.maxX }.max() ?? 0) + Double(Layout.gap)
         for peer in visible {
-            let id = "peer:\(peer.name)"
+            let id = "peer:\(peer.txt?.deviceID ?? peer.name)"
             if let index = plates.firstIndex(where: { $0.id == id }) {
                 plates[index].online = true
                 if let address = peer.controlURL?.absoluteString {
@@ -532,7 +617,7 @@ final class AppModel: ObservableObject {
             }
         }
 
-        let seen = Set(visible.map { "peer:\($0.name)" })
+        let seen = Set(visible.map { "peer:\($0.txt?.deviceID ?? $0.name)" })
         var changed = false
         for index in plates.indices where plates[index].id.hasPrefix("peer:") {
             let online = seen.contains(plates[index].id)

@@ -4,7 +4,7 @@ import { AlertTriangle, X } from "lucide-react";
 import { ActivityDialog } from "./components/ActivityDialog";
 import { CanvasPane } from "./components/Canvas";
 import { Inspector } from "./components/Inspector";
-import { OrbitalMark } from "./components/OrbitalMark";
+import { BrandMark } from "./components/BrandMark";
 import { PairingDialog } from "./components/PairingDialog";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -81,7 +81,7 @@ export function App() {
     return (
       <div className="boot-screen">
         <div className="boot-mark">
-          <OrbitalMark size={44} />
+          <BrandMark size={44} />
         </div>
         <h1 className="wordmark boot-wordmark">meshlink</h1>
         {error ? (

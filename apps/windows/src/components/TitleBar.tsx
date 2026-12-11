@@ -3,7 +3,7 @@ import { Maximize2, Minus, Plus, X } from "lucide-react";
 
 import { groupId, shortId } from "../lib/format";
 import type { Status } from "../types";
-import { OrbitalMark } from "./OrbitalMark";
+import { BrandMark } from "./BrandMark";
 
 interface TitleBarProps {
   status: Status;
@@ -43,7 +43,7 @@ export function TitleBar({ status, onPair }: TitleBarProps) {
       }}
     >
       <div className="titlebar__identity" data-tauri-drag-region>
-        <OrbitalMark size={26} />
+        <BrandMark size={26} />
         <span className="wordmark">meshlink</span>
       </div>
 

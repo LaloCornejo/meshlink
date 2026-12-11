@@ -406,6 +406,57 @@ struct OutLeaseRequest: Encodable {
     let lease: UInt64
 }
 
+struct OutLayoutRequest: Encodable {
+    let t = "layout_request"
+}
+
+struct SharedPoint: Codable, Equatable {
+    let x: Double
+    let y: Double
+}
+
+struct InLayout: Decodable, Equatable {
+    let revision: UInt64
+    let macWidth: UInt32
+    let macHeight: UInt32
+    let positions: [String: SharedPoint]
+    let edgeOverride: String
+
+    enum CodingKeys: String, CodingKey {
+        case revision
+        case macWidth = "mac_width"
+        case macHeight = "mac_height"
+        case positions
+        case edgeOverride = "edge_override"
+    }
+}
+
+struct OutLayout: Encodable {
+    let t = "layout"
+    let revision: UInt64
+    let macWidth: UInt32
+    let macHeight: UInt32
+    let positions: [String: SharedPoint]
+    let edgeOverride: String
+
+    enum CodingKeys: String, CodingKey {
+        case t
+        case revision
+        case macWidth = "mac_width"
+        case macHeight = "mac_height"
+        case positions
+        case edgeOverride = "edge_override"
+    }
+
+    init(_ layout: InLayout) {
+        revision = layout.revision
+        macWidth = layout.macWidth
+        macHeight = layout.macHeight
+        positions = layout.positions
+        edgeOverride = layout.edgeOverride
+    }
+}
+
 struct ClientLeaseGrant: Decodable {
     let lease: UInt64
     let owner: String

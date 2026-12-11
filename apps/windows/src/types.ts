@@ -68,6 +68,9 @@ export interface LayoutSettings {
   positions: Record<string, Point>;
   edgeOverride: EdgeOverride;
   resolvedSide: EdgeSide;
+  macWidth: number;
+  macHeight: number;
+  revision: number;
 }
 
 export interface LogLine {

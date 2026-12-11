@@ -197,8 +197,7 @@ impl Injector {
         } else if let Ok(mut buttons) = self.buttons.lock() {
             buttons.remove(&event.button);
         }
-        let (x, y) = virtual_point(event.display, event.x, event.y);
-        send_mouse(combined, x, y, 0);
+        send_mouse(combined, i32::from(event.x), i32::from(event.y), 0);
     }
 
     /// Post scroll deltas.
@@ -248,40 +247,12 @@ impl Injector {
     }
 
     /// Move the pointer without a click.
-    pub fn move_pointer(&self, display: u32, x: u16, y: u16) {
+    pub fn move_pointer(&self, _display: u32, x: u16, y: u16) {
         let flags = MOUSE_EVENT_FLAGS(
             MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0,
         );
-        let (x, y) = virtual_point(display, x, y);
-        send_mouse(flags, x, y, 0);
+        send_mouse(flags, i32::from(x), i32::from(y), 0);
     }
-}
-
-/// Map a normalized point on one display to virtual-desktop coordinates.
-#[allow(clippy::cast_possible_truncation)]
-fn virtual_point(display: u32, x: u16, y: u16) -> (i32, i32) {
-    let list = displays();
-    let chosen = list
-        .get(display as usize)
-        .or_else(|| list.iter().find(|item| item.primary))
-        .or_else(|| list.first());
-    let origin_x = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
-    let origin_y = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-    let width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1);
-    let height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(1);
-    let Some(chosen) = chosen else {
-        return (i32::from(x), i32::from(y));
-    };
-    let px = f64::from(chosen.x)
-        + f64::from(x) / 65_535.0 * f64::from(chosen.width.saturating_sub(1).max(1));
-    let py = f64::from(chosen.y)
-        + f64::from(y) / 65_535.0 * f64::from(chosen.height.saturating_sub(1).max(1));
-    let nx = (px - f64::from(origin_x)) / f64::from(width) * 65_535.0;
-    let ny = (py - f64::from(origin_y)) / f64::from(height) * 65_535.0;
-    (
-        nx.round().clamp(0.0, 65_535.0) as i32,
-        ny.round().clamp(0.0, 65_535.0) as i32,
-    )
 }
 
 fn send_mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: u32) {
@@ -438,11 +409,11 @@ use ::windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_MENU,
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, PostThreadMessageW, SetCursorPos,
-    SetWindowsHookExW, ShowCursor, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG,
-    MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SYSKEYDOWN,
+    CallNextHookEx, DispatchMessageW, GetCursorInfo, GetMessageW, PostThreadMessageW, SetCursorPos,
+    SetWindowsHookExW, ShowCursor, TranslateMessage, UnhookWindowsHookEx, CURSORINFO,
+    CURSOR_SHOWING, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_APP,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
 };
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -554,11 +525,12 @@ impl EdgeRuntime {
             };
             self.vy = ((y - f64::from(self.origin_y)) / self.height).clamp(0.0, 1.0);
             let _ = self.sender.send(EdgeEvent::Enter { y: self.vy });
-            self.hide_cursor();
+            self.ensure_hidden();
             self.warp_center();
             return true;
         }
 
+        self.ensure_hidden();
         let dx = x - f64::from(self.center.x);
         let dy = y - f64::from(self.center.y);
         let next_x = self.vx + dx / self.width;
@@ -687,8 +659,14 @@ impl EdgeRuntime {
         self.warp_guard = true;
     }
 
-    fn hide_cursor(&mut self) {
-        if !self.cursor_hidden {
+    fn ensure_hidden(&mut self) {
+        let mut info = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            ..CURSORINFO::default()
+        };
+        let visible =
+            unsafe { GetCursorInfo(&mut info) }.is_ok() && info.flags.0 & CURSOR_SHOWING.0 != 0;
+        if visible {
             unsafe {
                 ShowCursor(false);
             }
@@ -697,12 +675,24 @@ impl EdgeRuntime {
     }
 
     fn show_cursor(&mut self) {
-        if self.cursor_hidden {
+        if !self.cursor_hidden {
+            return;
+        }
+        for _ in 0..12 {
+            let mut info = CURSORINFO {
+                cbSize: size_of::<CURSORINFO>() as u32,
+                ..CURSORINFO::default()
+            };
+            let visible =
+                unsafe { GetCursorInfo(&mut info) }.is_ok() && info.flags.0 & CURSOR_SHOWING.0 != 0;
+            if visible {
+                break;
+            }
             unsafe {
                 ShowCursor(true);
             }
-            self.cursor_hidden = false;
         }
+        self.cursor_hidden = false;
     }
 }
 

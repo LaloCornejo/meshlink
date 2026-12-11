@@ -50,6 +50,7 @@ struct Plate: Identifiable, Codable, Equatable {
     var carriesPointer: Bool
     var carriesKeyboard: Bool
     var address: String?
+    var displayID: UInt32?
 
     var canvasSize: CGSize {
         CGSize(

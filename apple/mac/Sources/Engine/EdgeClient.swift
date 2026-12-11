@@ -99,6 +99,7 @@ final class EdgeClient {
     var onState: ((State) -> Void)?
     var onDisplays: (([TargetDisplay]) -> Void)?
     var onLease: ((Bool) -> Void)?
+    var onLayout: ((InLayout) -> Void)?
 
     private let target: TargetRecord
     private let identity: Identity
@@ -116,6 +117,8 @@ final class EdgeClient {
     private var cursorY: UInt16 = 32_768
     private var moveCount = 0
     private var cursorHidden = false
+    private var hideCalls = 0
+    private var lastHide = Date.distantPast
     private var lease: UInt64 = 0
     private var ownsLease = false
     private var awaitingLease = false
@@ -123,6 +126,7 @@ final class EdgeClient {
     private var lastGrant = Date()
     private var controlTask: Task<Void, Never>?
     private var renewalTask: Task<Void, Never>?
+    private var layoutTask: Task<Void, Never>?
 
     init(target: TargetRecord, identity: Identity, side: ScreenEdge, display: UInt8 = 0) {
         self.target = target
@@ -150,6 +154,8 @@ final class EdgeClient {
         controlTask = nil
         renewalTask?.cancel()
         renewalTask = nil
+        layoutTask?.cancel()
+        layoutTask = nil
         setOwning(false)
         awaitingLease = false
         pendingEnter = nil
@@ -285,6 +291,13 @@ final class EdgeClient {
             renewalTask = Task { [weak self] in
                 await self?.renewLoop()
             }
+            layoutTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    guard let self, let sealed = self.sealed else { return }
+                    try? await sealed.send(try Wire.encode(OutLayoutRequest()))
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+            }
             try? await sealed.send(try Wire.encode(OutDisplayListRequest()))
             installCapture()
             NSLog("meshlink edge capture started")
@@ -305,6 +318,7 @@ final class EdgeClient {
                 cursorX = normalized(x)
                 cursorY = normalized(y)
                 if ownsLease {
+                    ensureCursorHidden()
                     udp.sendMove(display: display, x: cursorX, y: cursorY)
                 } else if !awaitingLease {
                     lease = max(lease &+ 1, UInt64(Date().timeIntervalSince1970 * 1000))
@@ -318,6 +332,7 @@ final class EdgeClient {
                 cursorX = normalized(x)
                 cursorY = normalized(y)
                 guard ownsLease else { return }
+                ensureCursorHidden()
                 udp.sendMove(display: display, x: cursorX, y: cursorY)
                 moveCount += 1
             case .button(let button, let down):
@@ -381,10 +396,7 @@ final class EdgeClient {
                     setOwning(true)
                     awaitingLease = false
                     lastGrant = Date()
-                    if !cursorHidden {
-                        CGDisplayHideCursor(CGMainDisplayID())
-                        cursorHidden = true
-                    }
+                    ensureCursorHidden()
                     if let pending = pendingEnter {
                         pendingEnter = nil
                         udp?.sendMove(display: display, x: pending.0, y: pending.1)
@@ -400,6 +412,9 @@ final class EdgeClient {
                 case "display_list":
                     let list = try Wire.decode(InDisplayList.self, from: data)
                     onDisplays?(list.displays)
+                case "layout":
+                    let layout = try Wire.decode(InLayout.self, from: data)
+                    onLayout?(layout)
                 case "error":
                     let error = try Wire.decode(InError.self, from: data)
                     edgeLog.error("target error \(error.code, privacy: .public)")
@@ -461,6 +476,14 @@ final class EdgeClient {
         NSLog("meshlink edge returned local: %@", reason)
     }
 
+    func sendLayout(_ layout: InLayout) {
+        guard let sealed else { return }
+        let out = OutLayout(layout)
+        Task {
+            try? await sealed.send(try Wire.encode(out))
+        }
+    }
+
     private func setOwning(_ owns: Bool) {
         guard ownsLease != owns else { return }
         ownsLease = owns
@@ -494,11 +517,23 @@ final class EdgeClient {
         UInt16(min(max(value, 0), 1) * 65_535)
     }
 
+    private func ensureCursorHidden() {
+        guard ownsLease else { return }
+        let now = Date()
+        guard !cursorHidden || now.timeIntervalSince(lastHide) > 0.4 else { return }
+        CGDisplayHideCursor(CGMainDisplayID())
+        hideCalls += 1
+        lastHide = now
+        cursorHidden = true
+    }
+
     private func showCursor() {
-        if cursorHidden {
+        guard cursorHidden else { return }
+        for _ in 0 ..< hideCalls {
             CGDisplayShowCursor(CGMainDisplayID())
-            cursorHidden = false
         }
+        hideCalls = 0
+        cursorHidden = false
     }
 
     private func fail(_ message: String) {

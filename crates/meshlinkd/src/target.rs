@@ -464,6 +464,16 @@ where
                     }))
                     .await?;
             }
+            Ok(ControlMessage::LayoutRequest) => {
+                control
+                    .send(&ControlMessage::Layout(crate::store::load_shared_layout()))
+                    .await?;
+            }
+            Ok(ControlMessage::Layout(layout)) => match crate::store::save_shared_layout(&layout) {
+                Ok(true) => println!("layout updated"),
+                Ok(false) => {}
+                Err(error) => eprintln!("layout: {error}"),
+            },
             Ok(ControlMessage::LeaseRequest(request)) => {
                 let decision = lease
                     .lock()

@@ -4,6 +4,8 @@
 //! binary packet over UDP. This crate owns both encodings and the constants
 //! that describe the service.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u16 = 1;
@@ -87,6 +89,8 @@ pub enum ControlMessage {
     LeaseRelease(LeaseRelease),
     DisplayList(DisplayList),
     DisplayListRequest,
+    Layout(LayoutState),
+    LayoutRequest,
     Key(KeyEvent),
     Button(ButtonEvent),
     Scroll(ScrollEvent),
@@ -207,6 +211,23 @@ pub struct DisplayInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DisplayList {
     pub displays: Vec<DisplayInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayoutPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayoutState {
+    pub revision: u64,
+    pub mac_width: u32,
+    pub mac_height: u32,
+    #[serde(default)]
+    pub positions: HashMap<String, LayoutPoint>,
+    #[serde(default)]
+    pub edge_override: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

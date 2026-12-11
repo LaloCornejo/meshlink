@@ -157,6 +157,20 @@ pub struct LayoutSettings {
     pub positions: HashMap<String, Point>,
     pub edge_override: String,
     pub resolved_side: String,
+    #[serde(default = "default_mac_width")]
+    pub mac_width: u32,
+    #[serde(default = "default_mac_height")]
+    pub mac_height: u32,
+    #[serde(default)]
+    pub revision: u64,
+}
+
+fn default_mac_width() -> u32 {
+    1512
+}
+
+fn default_mac_height() -> u32 {
+    982
 }
 
 impl Default for LayoutSettings {
@@ -165,6 +179,9 @@ impl Default for LayoutSettings {
             positions: HashMap::new(),
             edge_override: "auto".to_owned(),
             resolved_side: "right".to_owned(),
+            mac_width: default_mac_width(),
+            mac_height: default_mac_height(),
+            revision: 0,
         }
     }
 }
@@ -176,6 +193,12 @@ impl LayoutSettings {
         }
         if !matches!(self.resolved_side.as_str(), "left" | "right") {
             self.resolved_side = "right".to_owned();
+        }
+        if self.mac_width < 320 || self.mac_width > 16_384 {
+            self.mac_width = default_mac_width();
+        }
+        if self.mac_height < 240 || self.mac_height > 16_384 {
+            self.mac_height = default_mac_height();
         }
         self.positions
             .retain(|_, point| point.x.is_finite() && point.y.is_finite());

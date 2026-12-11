@@ -194,3 +194,112 @@ pub fn release_pointer(role: &str) {
         let _ = fs::remove_file(&path);
     }
 }
+
+/// The Windows GUI layout file, shared with the daemon over the control channel.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct GuiLayout {
+    positions: std::collections::HashMap<String, GuiPoint>,
+    edge_override: String,
+    resolved_side: String,
+    mac_width: u32,
+    mac_height: u32,
+    revision: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct GuiPoint {
+    x: f64,
+    y: f64,
+}
+
+impl Default for GuiLayout {
+    fn default() -> Self {
+        Self {
+            positions: std::collections::HashMap::new(),
+            edge_override: "auto".to_owned(),
+            resolved_side: "right".to_owned(),
+            mac_width: 1512,
+            mac_height: 982,
+            revision: 0,
+        }
+    }
+}
+
+fn load_gui_layout() -> GuiLayout {
+    let Ok(dir) = data_dir() else {
+        return GuiLayout::default();
+    };
+    let path = dir.join("gui-layout.json");
+    let mut layout: GuiLayout = fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    if layout.mac_width < 320 || layout.mac_width > 16_384 {
+        layout.mac_width = 1512;
+    }
+    if layout.mac_height < 240 || layout.mac_height > 16_384 {
+        layout.mac_height = 982;
+    }
+    layout
+        .positions
+        .retain(|_, point| point.x.is_finite() && point.y.is_finite());
+    layout
+}
+
+pub fn load_shared_layout() -> meshlink_proto::LayoutState {
+    let layout = load_gui_layout();
+    meshlink_proto::LayoutState {
+        revision: layout.revision,
+        mac_width: layout.mac_width,
+        mac_height: layout.mac_height,
+        positions: layout
+            .positions
+            .into_iter()
+            .map(|(key, point)| {
+                (
+                    key,
+                    meshlink_proto::LayoutPoint {
+                        x: point.x,
+                        y: point.y,
+                    },
+                )
+            })
+            .collect(),
+        edge_override: layout.edge_override,
+    }
+}
+
+/// Apply a layout from the other device when it is newer. Returns true when
+/// the file changed.
+pub fn save_shared_layout(state: &meshlink_proto::LayoutState) -> Result<bool, String> {
+    let mut current = load_gui_layout();
+    if state.revision <= current.revision {
+        return Ok(false);
+    }
+    current.positions = state
+        .positions
+        .iter()
+        .filter(|(_, point)| point.x.is_finite() && point.y.is_finite())
+        .map(|(key, point)| {
+            (
+                key.clone(),
+                GuiPoint {
+                    x: point.x,
+                    y: point.y,
+                },
+            )
+        })
+        .collect();
+    current.mac_width = state.mac_width.clamp(320, 16_384);
+    current.mac_height = state.mac_height.clamp(240, 16_384);
+    current.revision = state.revision;
+    if matches!(state.edge_override.as_str(), "auto" | "left" | "right") {
+        current.edge_override.clone_from(&state.edge_override);
+    }
+    let dir = data_dir().map_err(|error| format!("{error:#}"))?;
+    let path = dir.join("gui-layout.json");
+    let bytes = serde_json::to_vec_pretty(&current).map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| format!("write {}: {error}", path.display()))?;
+    Ok(true)
+}

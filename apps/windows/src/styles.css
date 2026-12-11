@@ -1571,3 +1571,10 @@ textarea {
     animation: none;
   }
 }
+
+
+.brand-mark {
+  border-radius: 22%;
+  display: block;
+  flex: none;
+}
