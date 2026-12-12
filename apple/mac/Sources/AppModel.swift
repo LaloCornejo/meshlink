@@ -674,43 +674,12 @@ final class AppModel: ObservableObject {
         }
         nearbyCount = visible.count
 
-        var nextX = (plates.map { $0.frame.maxX }.max() ?? 0) + Double(Layout.gap)
-        for peer in visible {
-            let id = "peer:\(peer.txt?.deviceID ?? peer.name)"
-            if let index = plates.firstIndex(where: { $0.id == id }) {
-                plates[index].online = true
-                if let address = peer.controlURL?.absoluteString {
-                    plates[index].address = address
-                }
-            } else {
-                let plate = Plate(
-                    id: id,
-                    name: peer.name,
-                    platform: .inferred(from: peer.name),
-                    screenWidth: 1600,
-                    screenHeight: 1000,
-                    x: nextX,
-                    y: 0,
-                    online: true,
-                    carriesPointer: true,
-                    carriesKeyboard: true,
-                    address: peer.controlURL?.absoluteString
-                )
-                nextX += Double(plate.canvasSize.width) + Double(Layout.gap)
-                plates.append(plate)
-            }
+        // Discovered peers are pairing candidates, not screens. The paired
+        // target already supplies its own monitor plates.
+        if plates.contains(where: { $0.id.hasPrefix("peer:") }) {
+            plates.removeAll { $0.id.hasPrefix("peer:") }
+            save()
         }
-
-        let seen = Set(visible.map { "peer:\($0.txt?.deviceID ?? $0.name)" })
-        var changed = false
-        for index in plates.indices where plates[index].id.hasPrefix("peer:") {
-            let online = seen.contains(plates[index].id)
-            if plates[index].online != online {
-                plates[index].online = online
-                changed = true
-            }
-        }
-        if changed { save() }
     }
 
     // MARK: Layout storage

@@ -5,6 +5,10 @@ struct CanvasPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var dragStart: [String: CGPoint] = [:]
+    @State private var pan: CGSize = .zero
+    @State private var panStart: CGSize?
+    @State private var zoom: CGFloat = 1
+    @State private var zoomStart: CGFloat?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,6 +20,12 @@ struct CanvasPane: View {
                 ZStack {
                     Starfield()
 
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(panGesture)
+                        .simultaneousGesture(zoomGesture)
+
+                    ZStack {
                     ForEach(Array(model.plates.enumerated()), id: \.element.id) { index, plate in
                         PlateView(
                             plate: plate,
@@ -55,6 +65,10 @@ struct CanvasPane: View {
                             .foregroundStyle(Theme.faint)
                             .position(x: proxy.size.width / 2, y: proxy.size.height - 34)
                     }
+                    }
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .scaleEffect(zoom, anchor: .topLeading)
+                    .offset(x: pan.width, y: pan.height)
                 }
                 .clipped()
             }
@@ -104,6 +118,37 @@ struct CanvasPane: View {
 
     private func worldOrigin(in size: CGSize) -> CGPoint {
         CGPoint(x: size.width * 0.32, y: size.height * 0.44)
+    }
+
+    private var panGesture: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in
+                if panStart == nil {
+                    panStart = pan
+                }
+                guard let start = panStart else { return }
+                pan = CGSize(
+                    width: start.width + value.translation.width,
+                    height: start.height + value.translation.height
+                )
+            }
+            .onEnded { _ in
+                panStart = nil
+            }
+    }
+
+    private var zoomGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                if zoomStart == nil {
+                    zoomStart = zoom
+                }
+                guard let start = zoomStart else { return }
+                zoom = min(max(start * value, 0.45), 2.4)
+            }
+            .onEnded { _ in
+                zoomStart = nil
+            }
     }
 
     private func bridges(origin: CGPoint) -> some View {

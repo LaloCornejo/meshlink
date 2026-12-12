@@ -5,12 +5,7 @@ import type {
 } from "react";
 import { ArrowLeftRight, Plus } from "lucide-react";
 
-import {
-  clampPlate,
-  computeBridges,
-  snapPlate,
-  worldBox,
-} from "../lib/layout";
+import { computeBridges, snapPlate, worldBox } from "../lib/layout";
 import type { Guide, Plate, Status } from "../types";
 import { PlateView } from "./Plate";
 import { Starfield } from "./Starfield";
@@ -48,6 +43,15 @@ export function CanvasPane({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [guide, setGuide] = useState<Guide | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const panDrag = useRef<{
+    startX: number;
+    startY: number;
+    baseX: number;
+    baseY: number;
+    pointerId: number;
+  } | null>(null);
 
   useEffect(() => {
     const element = fieldRef.current;
@@ -70,7 +74,7 @@ export function CanvasPane({
   const box = useMemo(() => worldBox(status), [status]);
   const boxWidth = Math.max(1, box.maxX - box.minX);
   const boxHeight = Math.max(1, box.maxY - box.minY);
-  const scale =
+  const fitScale =
     size.width <= 56 || size.height <= 56
       ? 0
       : Math.min(
@@ -78,8 +82,13 @@ export function CanvasPane({
           (size.width - 56) / boxWidth,
           (size.height - 56) / boxHeight,
         );
-  const offsetX = (size.width - boxWidth * scale) / 2 - box.minX * scale;
-  const offsetY = (size.height - boxHeight * scale) / 2 - box.minY * scale;
+  const scale = fitScale * zoom;
+  const baseOffsetX =
+    (size.width - boxWidth * fitScale) / 2 - box.minX * fitScale;
+  const baseOffsetY =
+    (size.height - boxHeight * fitScale) / 2 - box.minY * fitScale;
+  const offsetX = baseOffsetX + pan.x;
+  const offsetY = baseOffsetY + pan.y;
   const bridges = useMemo(() => computeBridges(plates), [plates]);
   const hasMac = plates.some((plate) => plate.kind === "mac");
 
@@ -128,11 +137,8 @@ export function CanvasPane({
       14 / scale,
       28 / scale,
     );
-    const x = snapped?.x ?? proposed.x;
-    const y = snapped?.y ?? proposed.y;
-    const clamped = clampPlate(x, y, plate, box);
     setGuide(snapped?.guide ?? null);
-    onMove(plate.id, clamped.x, clamped.y);
+    onMove(plate.id, snapped?.x ?? proposed.x, snapped?.y ?? proposed.y);
   };
 
   const endDrag = () => {
@@ -166,9 +172,55 @@ export function CanvasPane({
     }
     event.preventDefault();
     onSelect(plate.id);
-    const clamped = clampPlate(plate.x + dx, plate.y + dy, plate, box);
-    onMove(plate.id, clamped.x, clamped.y);
+    onMove(plate.id, plate.x + dx, plate.y + dy);
     setGuide(null);
+  };
+
+  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panDrag.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      baseX: pan.x,
+      baseY: pan.y,
+      pointerId: event.pointerId,
+    };
+  };
+
+  const movePan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = panDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setPan({
+      x: drag.baseX + (event.clientX - drag.startX),
+      y: drag.baseY + (event.clientY - drag.startY),
+    });
+  };
+
+  const endPan = () => {
+    panDrag.current = null;
+  };
+
+  const zoomAt = (event: React.WheelEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    if (!fieldRef.current || scale <= 0) return;
+    const rect = fieldRef.current.getBoundingClientRect();
+    const screenX = event.clientX - rect.left;
+    const screenY = event.clientY - rect.top;
+    const boardX = (screenX - offsetX) / scale;
+    const boardY = (screenY - offsetY) / scale;
+    const next = Math.min(3, Math.max(0.35, zoom * (event.deltaY < 0 ? 1.1 : 0.9)));
+    const nextScale = fitScale * next;
+    setZoom(next);
+    setPan({
+      x: screenX - baseOffsetX - boardX * nextScale,
+      y: screenY - baseOffsetY - boardY * nextScale,
+    });
+  };
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
   };
 
   return (
@@ -180,14 +232,32 @@ export function CanvasPane({
             Drag a screen against another to bridge their edges.
           </p>
         </div>
-        <button className="capsule-button" onClick={onArrange} type="button">
+        <button
+          className="capsule-button"
+          onClick={() => {
+            resetView();
+            onArrange();
+          }}
+          type="button"
+        >
           <ArrowLeftRight aria-hidden="true" size={11} strokeWidth={1.6} />
           <span>Arrange</span>
         </button>
       </div>
 
-      <div className="canvas-field" ref={fieldRef}>
+      <div
+        className="canvas-field"
+        onWheel={zoomAt}
+        ref={fieldRef}
+      >
         <Starfield />
+
+        <div
+          className="canvas-pan-surface"
+          onPointerDown={startPan}
+          onPointerMove={movePan}
+          onPointerUp={endPan}
+        />
 
         <svg aria-hidden="true" className="bridge-layer">
           {bridges.map((bridge) => {

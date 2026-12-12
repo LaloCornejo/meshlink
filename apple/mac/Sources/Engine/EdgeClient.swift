@@ -369,8 +369,8 @@ final class EdgeClient {
             case .enter(let x, let y):
                 cursorX = normalized(x)
                 cursorY = normalized(y)
+                ensureCursorHidden()
                 if ownsLease {
-                    ensureCursorHidden()
                     udp.sendMove(display: display, x: cursorX, y: cursorY)
                 } else if !awaitingLease {
                     lease = max(lease &+ 1, UInt64(Date().timeIntervalSince1970 * 1000))
@@ -383,11 +383,12 @@ final class EdgeClient {
             case .move(let x, let y):
                 cursorX = normalized(x)
                 cursorY = normalized(y)
-                guard ownsLease else { return }
                 ensureCursorHidden()
+                guard ownsLease else { return }
                 udp.sendMove(display: display, x: cursorX, y: cursorY)
                 moveCount += 1
             case .button(let button, let down):
+                ensureCursorHidden()
                 guard ownsLease else { return }
                 if down {
                     pressedButtons.insert(button)
@@ -406,11 +407,13 @@ final class EdgeClient {
                     )
                 )
             case .scroll(let dx, let dy):
+                ensureCursorHidden()
                 guard ownsLease else { return }
                 try await sealed.send(
                     try Wire.encode(OutScroll(display: UInt32(display), dx: dx, dy: dy))
                 )
             case .key(let usage, let down):
+                ensureCursorHidden()
                 guard ownsLease else { return }
                 if down {
                     pressedKeys.insert(usage)
@@ -799,9 +802,8 @@ final class EdgeClient {
     }
 
     private func ensureCursorHidden() {
-        guard ownsLease else { return }
         let now = Date()
-        guard !cursorHidden || now.timeIntervalSince(lastHide) > 0.4 else { return }
+        guard !cursorHidden || now.timeIntervalSince(lastHide) > 0.25 else { return }
         CGDisplayHideCursor(CGMainDisplayID())
         hideCalls += 1
         lastHide = now

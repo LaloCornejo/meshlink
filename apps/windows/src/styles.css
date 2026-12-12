@@ -1699,3 +1699,10 @@ textarea {
   max-width: 360px;
   text-align: center;
 }
+
+.canvas-pan-surface {
+  inset: 0;
+  position: absolute;
+  touch-action: none;
+  z-index: 0;
+}
