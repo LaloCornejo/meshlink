@@ -5,10 +5,11 @@
 
 #![allow(unsafe_code)]
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::mem::size_of;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use ::windows::core::BOOL;
 use ::windows::Win32::Foundation::RECT;
@@ -16,6 +17,7 @@ use ::windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
 };
 
+use ::windows::Win32::Media::timeBeginPeriod;
 use ::windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
@@ -55,6 +57,7 @@ pub fn warp_cursor_home() {
     unsafe {
         let _ = SetCursorPos(x, y);
     }
+    pointer_smoother().reset();
 }
 
 /// No-op on Windows.
@@ -179,6 +182,9 @@ impl Injector {
     /// Post a mouse button event at a normalized position.
     #[allow(clippy::cast_possible_truncation)]
     pub fn button(&self, event: &ButtonEvent) {
+        // Buttons carry their own position. Drop pending interpolation so the
+        // click lands exactly where the controller pressed.
+        pointer_smoother().snap(event.x, event.y);
         let flags = match (event.button, event.down) {
             (0, true) => MOUSEEVENTF_LEFTDOWN,
             (0, false) => MOUSEEVENTF_LEFTUP,
@@ -248,11 +254,163 @@ impl Injector {
 
     /// Move the pointer without a click.
     pub fn move_pointer(&self, _display: u32, x: u16, y: u16) {
-        let flags = MOUSE_EVENT_FLAGS(
-            MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0,
-        );
-        send_mouse(flags, i32::from(x), i32::from(y), 0);
+        pointer_smoother().push(x, y);
     }
+}
+
+/// One received pointer sample, stamped when the target opened the datagram.
+#[derive(Clone, Copy)]
+struct PointerSample {
+    x: f64,
+    y: f64,
+    at: Instant,
+}
+
+struct PointerState {
+    queue: VecDeque<PointerSample>,
+    applied: Option<(i32, i32)>,
+}
+
+/// Replays pointer samples on a 250 Hz clock.
+///
+/// A controller reports at its device rate, which can be 60 Hz or bursty. The
+/// animator interpolates the last segment so the target cursor changes every
+/// 4 ms instead of jumping once per datagram. Samples are old by at most one
+/// report interval, and a long idle gap resets the queue so the first move
+/// after a pause snaps into place.
+struct PointerSmoother {
+    state: Mutex<PointerState>,
+}
+
+const POINTER_TICK: Duration = Duration::from_millis(4);
+const POINTER_QUEUE: usize = 3;
+const POINTER_IDLE: Duration = Duration::from_millis(80);
+const POINTER_MAX_SPAN: f64 = 0.012;
+
+impl PointerSmoother {
+    fn new() -> Arc<Self> {
+        // Windows sleeps in 15.6 ms ticks unless the process asks for finer
+        // resolution. The animator needs 4 ms ticks to fill pointer gaps.
+        unsafe {
+            let _ = timeBeginPeriod(1);
+        }
+        let smoother = Arc::new(Self {
+            state: Mutex::new(PointerState {
+                queue: VecDeque::with_capacity(POINTER_QUEUE),
+                applied: None,
+            }),
+        });
+        let worker = Arc::clone(&smoother);
+        let _ = std::thread::Builder::new()
+            .name("meshlink-pointer".to_owned())
+            .spawn(move || worker.run());
+        smoother
+    }
+
+    fn push(&self, x: u16, y: u16) {
+        let now = Instant::now();
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if state
+            .queue
+            .back()
+            .is_some_and(|last| now.duration_since(last.at) > POINTER_IDLE)
+        {
+            state.queue.clear();
+        }
+        if state.queue.len() >= POINTER_QUEUE {
+            state.queue.pop_front();
+        }
+        state.queue.push_back(PointerSample {
+            x: f64::from(x),
+            y: f64::from(y),
+            at: now,
+        });
+    }
+
+    /// Move the tracking state to `x, y` without sending a move.
+    fn snap(&self, x: u16, y: u16) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        state.queue.clear();
+        state.queue.push_back(PointerSample {
+            x: f64::from(x),
+            y: f64::from(y),
+            at: Instant::now(),
+        });
+        state.applied = Some((i32::from(x), i32::from(y)));
+    }
+
+    fn reset(&self) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        state.queue.clear();
+        state.applied = None;
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "positions are clamped to the normalized u16 range first"
+    )]
+    fn run(&self) {
+        loop {
+            std::thread::sleep(POINTER_TICK);
+            let next = {
+                let Ok(mut state) = self.state.lock() else {
+                    continue;
+                };
+                let Some(first) = state.queue.front().copied() else {
+                    continue;
+                };
+                let now = Instant::now();
+                let point = if state.queue.len() >= 2 {
+                    let second = state.queue[1];
+                    let span = second
+                        .at
+                        .duration_since(first.at)
+                        .as_secs_f64()
+                        .clamp(0.003, POINTER_MAX_SPAN);
+                    let elapsed = now.duration_since(second.at).as_secs_f64();
+                    let t = (elapsed / span).clamp(0.0, 1.0);
+                    if t >= 1.0 {
+                        state.queue.pop_front();
+                    }
+                    (
+                        first.x + (second.x - first.x) * t,
+                        first.y + (second.y - first.y) * t,
+                    )
+                } else {
+                    (first.x, first.y)
+                };
+                let (x, y) = (
+                    point.0.round().clamp(0.0, 65_535.0) as i32,
+                    point.1.round().clamp(0.0, 65_535.0) as i32,
+                );
+                if state.applied == Some((x, y)) {
+                    continue;
+                }
+                state.applied = Some((x, y));
+                (x as u16, y as u16)
+            };
+            send_pointer(next.0, next.1);
+        }
+    }
+}
+
+fn pointer_smoother() -> &'static Arc<PointerSmoother> {
+    static SMOOTHER: OnceLock<Arc<PointerSmoother>> = OnceLock::new();
+    SMOOTHER.get_or_init(PointerSmoother::new)
+}
+
+fn send_pointer(x: u16, y: u16) {
+    let flags = MOUSE_EVENT_FLAGS(
+        MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0,
+    );
+    send_mouse(flags, i32::from(x), i32::from(y), 0);
 }
 
 fn send_mouse(flags: MOUSE_EVENT_FLAGS, dx: i32, dy: i32, data: u32) {

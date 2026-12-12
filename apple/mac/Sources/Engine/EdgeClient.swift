@@ -127,6 +127,7 @@ final class EdgeClient {
     private var control: ControlChannel?
     private var sealed: ClientSealedChannel?
     private var udp: EdgeUDPSender?
+    private var fastMoves: EdgeMoveSender?
     private var capture: EdgeCapture?
     private var eventTask: Task<Void, Never>?
     private var continuation: AsyncStream<EdgeEvent>.Continuation?
@@ -322,6 +323,7 @@ final class EdgeClient {
             }
             udp.start()
             self.udp = udp
+            self.fastMoves = EdgeMoveSender(udp: udp, display: display)
             NSLog("meshlink edge UDP to %@:47801", host)
 
             var continuation: AsyncStream<EdgeEvent>.Continuation!
@@ -371,7 +373,7 @@ final class EdgeClient {
                 cursorY = normalized(y)
                 ensureCursorHidden()
                 if ownsLease {
-                    udp.sendMove(display: display, x: cursorX, y: cursorY)
+                    fastMoves?.jump(x: cursorX, y: cursorY)
                 } else if !awaitingLease {
                     lease = max(lease &+ 1, UInt64(Date().timeIntervalSince1970 * 1000))
                     awaitingLease = true
@@ -384,8 +386,7 @@ final class EdgeClient {
                 cursorX = normalized(x)
                 cursorY = normalized(y)
                 ensureCursorHidden()
-                guard ownsLease else { return }
-                udp.sendMove(display: display, x: cursorX, y: cursorY)
+                fastMoves?.move(x: cursorX, y: cursorY)
                 moveCount += 1
             case .button(let button, let down):
                 ensureCursorHidden()
@@ -395,14 +396,15 @@ final class EdgeClient {
                 } else {
                     pressedButtons.remove(button)
                 }
+                let position = fastMoves?.cursor() ?? (cursorX, cursorY)
                 try await sealed.send(
                     try Wire.encode(
                         OutButton(
                             button: UInt8(button),
                             down: down,
                             display: UInt32(display),
-                            x: cursorX,
-                            y: cursorY
+                            x: position.0,
+                            y: position.1
                         )
                     )
                 )
@@ -454,7 +456,7 @@ final class EdgeClient {
                     ensureCursorHidden()
                     if let pending = pendingEnter {
                         pendingEnter = nil
-                        udp?.sendMove(display: display, x: pending.0, y: pending.1)
+                        fastMoves?.jump(x: pending.0, y: pending.1)
                     }
                 case "lease_denied":
                     let denied = try Wire.decode(ClientLeaseDenied.self, from: data)
@@ -535,7 +537,17 @@ final class EdgeClient {
     private func installCapture() {
         guard let continuation else { return }
         let bounds = CGDisplayBounds(CGMainDisplayID())
+        let fast = fastMoves
         let capture = EdgeCapture(side: side, bounds: bounds) { event in
+            // Moves leave from the tap thread. Sending them through the main
+            // actor lets SwiftUI work batch them into visible jumps.
+            if case .move(let x, let y) = event {
+                fast?.move(
+                    x: EdgeMoveSender.normalized(x),
+                    y: EdgeMoveSender.normalized(y)
+                )
+                return
+            }
             continuation.yield(event)
         }
         do {
@@ -579,7 +591,7 @@ final class EdgeClient {
                 try Wire.encode(OutVideoStart(fps: 15, quality: quality, codec: "mjpeg"))
             )
         }
-        udp.sendMove(display: display, x: cursorX, y: cursorY)
+        fastMoves?.jump(x: cursorX, y: cursorY)
     }
 
     func stopScreen() {
@@ -771,10 +783,12 @@ final class EdgeClient {
     private func setOwning(_ owns: Bool) {
         guard ownsLease != owns else { return }
         ownsLease = owns
+        fastMoves?.setOwning(owns)
         onLease?(owns)
     }
 
     private func releaseAll(_ sealed: ClientSealedChannel) async throws {
+        let position = fastMoves?.cursor() ?? (cursorX, cursorY)
         for usage in pressedKeys {
             try await sealed.send(
                 try Wire.encode(OutKey(usage: usage, modifiers: 0, down: false))
@@ -787,8 +801,8 @@ final class EdgeClient {
                         button: UInt8(button),
                         down: false,
                         display: UInt32(display),
-                        x: cursorX,
-                        y: cursorY
+                        x: position.0,
+                        y: position.1
                     )
                 )
             )
@@ -824,6 +838,8 @@ final class EdgeClient {
         showCursor()
         capture?.stop()
         capture = nil
+        fastMoves?.setOwning(false)
+        fastMoves = nil
         udp?.stop()
         udp = nil
         continuation?.finish()
