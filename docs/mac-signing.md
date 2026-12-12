@@ -34,6 +34,9 @@ security find-identity -v -p codesigning
 
 The last command must list `"meshlink-local"`.
 
+The first signed build may show a keychain prompt for `codesign`. Choose
+**Always Allow** so later builds sign without a prompt.
+
 ## Build and install
 
 ```sh
