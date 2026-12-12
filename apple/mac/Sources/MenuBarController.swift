@@ -44,6 +44,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             edge.isEnabled = model.edgeState != .connecting
             menu.addItem(edge)
 
+            if model.edgeState == .live {
+                menu.addItem(
+                    item(
+                        model.screenOpen ? "Hide screen" : "Show screen",
+                        #selector(toggleScreen)
+                    )
+                )
+            }
+
             let target = item("Target: \(model.targetState == .live ? "live" : "offline")", nil)
             target.isEnabled = false
             menu.addItem(target)
@@ -70,6 +79,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleEdge() {
         model?.toggleEdge()
+    }
+
+    @objc private func toggleScreen() {
+        guard let model else { return }
+        if model.screenOpen {
+            model.closeScreen()
+        } else {
+            model.openScreen()
+        }
     }
 
     @objc private func toggleLaunchAtLogin() {

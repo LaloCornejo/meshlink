@@ -1,9 +1,10 @@
 # Edge switching
 
-Status 2026-12-11: M4a, M4b, and M4c are implemented and verified. One pointer
-lease arbitrates both edges and the phone. Remaining: release the inbound lease
-when macOS secure event input is active, verify sleep and wake, and initiate
-Mac-to-PC control from both Mac edges when the Mac is docked between monitors.
+Status 2026-12-12: M4a, M4b, and M4c are implemented and verified. One pointer
+lease arbitrates both edges and the phone. Secure event input releases the
+inbound lease and denies new requests. Remaining: verify sleep and wake, and
+initiate Mac-to-PC control from both Mac edges when the Mac is docked between
+monitors.
 
 Goal: share one physical keyboard and mouse between the Mac and the PC, with
 cursor movement across the screen edge. Both directions. Phone controllers keep

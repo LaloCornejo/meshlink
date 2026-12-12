@@ -314,6 +314,8 @@ pub struct VideoStart {
     pub quality: u8,
     #[serde(default = "default_video_codec")]
     pub codec: String,
+    #[serde(default)]
+    pub display: u8,
 }
 
 fn default_video_codec() -> String {

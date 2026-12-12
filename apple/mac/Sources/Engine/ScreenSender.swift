@@ -4,7 +4,7 @@ import CoreMedia
 import Foundation
 import ScreenCaptureKit
 
-/// Captures the main display with ScreenCaptureKit and streams MJPEG fragments.
+/// Captures one display with ScreenCaptureKit and streams MJPEG fragments.
 final class ScreenSender: NSObject, SCStreamOutput, @unchecked Sendable {
     private let udp: UDPServer
     private let sealer: MediaSealer
@@ -22,7 +22,7 @@ final class ScreenSender: NSObject, SCStreamOutput, @unchecked Sendable {
         self.sealer = MediaSealer(key: key)
     }
 
-    func start(fps: UInt8, quality: UInt8, codec: String = "mjpeg") {
+    func start(fps: UInt8, quality: UInt8, codec: String = "mjpeg", display index: UInt8 = 0) {
         stop()
         running = true
         self.quality = quality
@@ -41,7 +41,11 @@ final class ScreenSender: NSObject, SCStreamOutput, @unchecked Sendable {
                     false,
                     onScreenWindowsOnly: true
                 )
-                guard let display = content.displays.first else {
+                let wanted = Int(index)
+                guard let display = content.displays.indices.contains(wanted)
+                    ? content.displays[wanted]
+                    : content.displays.first
+                else {
                     return
                 }
                 let filter = SCContentFilter(display: display, excludingWindows: [])

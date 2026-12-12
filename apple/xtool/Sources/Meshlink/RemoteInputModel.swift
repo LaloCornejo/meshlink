@@ -198,7 +198,14 @@ final class RemoteInputModel: ObservableObject {
         let codec = useH264 ? "h264" : "mjpeg"
         Task {
             try? await control.send(
-                try WireCodec.encode(VideoStartOut(fps: 15, quality: quality, codec: codec))
+                try WireCodec.encode(
+                    VideoStartOut(
+                        fps: 15,
+                        quality: quality,
+                        codec: codec,
+                        display: 0
+                    )
+                )
             )
         }
     }

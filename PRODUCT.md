@@ -37,9 +37,8 @@ and anything that makes the desk feel unlike one computer.
   reclaim, clipboard, files, screen view, layout sync, and launch at login.
 - The Mac canvas is the live arrangement surface; the forwarding engine uses
   the same geometry.
-- Remaining: clean-machine validation, secure-input lease release, sleep and
-  wake verification, localization and first-run polish, and the alternate
-  transport ADR.
+- Remaining: sleep and wake verification, clean-machine validation,
+  localization and first-run polish, and the alternate transport ADR.
 
 ## Non-goals
 

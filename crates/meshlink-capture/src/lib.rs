@@ -52,7 +52,15 @@ pub fn displays() -> Result<Vec<Display>> {
 /// Capture one monitor and encode a JPEG. Returns width, height, bytes.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn capture_jpeg(index: u8, quality: u8) -> Result<(u32, u32, Vec<u8>)> {
-    let monitors = xcap::Monitor::all().context("list monitors")?;
+    let mut monitors = xcap::Monitor::all().context("list monitors")?;
+    // Match the display list sent to controllers: primary first, then x/y.
+    monitors.sort_by_key(|monitor| {
+        (
+            !monitor.is_primary().unwrap_or(false),
+            monitor.x().unwrap_or(0),
+            monitor.y().unwrap_or(0),
+        )
+    });
     let monitor = monitors
         .get(usize::from(index))
         .or_else(|| monitors.first())

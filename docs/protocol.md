@@ -97,6 +97,8 @@ window.
 | `file_accept` | receiver | Transfer id, resume offset |
 | `file_chunk` | sender | Transfer id, offset, base64 payload |
 | `file_done` | sender | Transfer id and SHA-256 |
+| `video_start` | controller | FPS, quality, codec, display index |
+| `video_stop` | controller | Stop the stream |
 | `ping` / `pong` | both | Millisecond timestamp |
 | `error` | both | Code and message |
 

@@ -151,6 +151,7 @@ struct VideoStartOut: Encodable {
     let fps: UInt8
     let quality: UInt8
     let codec: String
+    let display: UInt8
 }
 
 struct VideoStopOut: Encodable {

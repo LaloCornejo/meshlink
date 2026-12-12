@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import Carbon
 import CryptoKit
 import Foundation
 import MeshlinkKit
@@ -117,6 +118,7 @@ final class EdgeClient {
     var onLease: ((Bool) -> Void)?
     var onLayout: ((InLayout) -> Void)?
     var onClipboard: ((String) -> Void)?
+    var onNotice: ((String) -> Void)?
     var onFrame: ((NSImage) -> Void)?
     var onFile: ((String) -> Void)?
 
@@ -124,6 +126,7 @@ final class EdgeClient {
     private let identity: Identity
     private let side: ScreenEdge
     private let display: UInt8
+    private var videoDisplay: UInt8
     private var control: ControlChannel?
     private var sealed: ClientSealedChannel?
     private var udp: EdgeUDPSender?
@@ -144,6 +147,7 @@ final class EdgeClient {
     private var awaitingLease = false
     private var pendingEnter: (UInt16, UInt16)?
     private var lastGrant = Date()
+    private var secureInput = false
     private var controlTask: Task<Void, Never>?
     private var renewalTask: Task<Void, Never>?
     private var layoutTask: Task<Void, Never>?
@@ -170,6 +174,7 @@ final class EdgeClient {
         self.identity = identity
         self.side = side
         self.display = display
+        videoDisplay = display
     }
 
     func start() {
@@ -521,6 +526,27 @@ final class EdgeClient {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
+            if IsSecureEventInputEnabled() {
+                if !secureInput {
+                    secureInput = true
+                    let hadLease = ownsLease
+                    if hadLease, let sealed {
+                        try? await sealed.send(
+                            try Wire.encode(OutLeaseRelease(lease: lease))
+                        )
+                    }
+                    returnLocal("the Mac entered secure input", warp: hadLease)
+                }
+                if capture != nil {
+                    capture?.stop()
+                    capture = nil
+                }
+                continue
+            }
+            if secureInput {
+                secureInput = false
+                installCapture()
+            }
             guard let sealed else { return }
             if ownsLease {
                 if Date().timeIntervalSince(lastGrant) > 1.5 {
@@ -558,7 +584,7 @@ final class EdgeClient {
         }
     }
 
-    private func returnLocal(_ reason: String) {
+    private func returnLocal(_ reason: String, warp: Bool = true) {
         setOwning(false)
         awaitingLease = false
         pendingEnter = nil
@@ -567,13 +593,19 @@ final class EdgeClient {
         showCursor()
         capture?.stop()
         capture = nil
-        let bounds = CGDisplayBounds(CGMainDisplayID())
-        CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
+        if warp {
+            let bounds = CGDisplayBounds(CGMainDisplayID())
+            CGWarpMouseCursorPosition(CGPoint(x: bounds.midX, y: bounds.midY))
+        }
         installCapture()
+        onNotice?(reason)
         NSLog("meshlink edge returned local: %@", reason)
     }
 
-    func startScreen() {
+    func startScreen(display: UInt8? = nil) {
+        if let display {
+            videoDisplay = display
+        }
         restartScreen(quality: 55)
     }
 
@@ -588,7 +620,14 @@ final class EdgeClient {
         frameIntervalTotal = 0
         Task {
             try? await sealed.send(
-                try Wire.encode(OutVideoStart(fps: 15, quality: quality, codec: "mjpeg"))
+                try Wire.encode(
+                    OutVideoStart(
+                        fps: 15,
+                        quality: quality,
+                        codec: "mjpeg",
+                        display: videoDisplay
+                    )
+                )
             )
         }
         fastMoves?.jump(x: cursorX, y: cursorY)

@@ -400,6 +400,7 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
                                 fps: 15,
                                 quality: 55,
                                 codec: "mjpeg".into(),
+                                display: 0,
                             }))
                             .await?;
                         send_move(&socket, &sealer, &mut sequence, x, y).await?;

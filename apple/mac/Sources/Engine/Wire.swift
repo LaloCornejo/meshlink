@@ -224,6 +224,7 @@ struct InVideoStart: Decodable {
     let fps: UInt8
     let quality: UInt8
     let codec: String?
+    let display: UInt8?
 }
 
 struct InVideoStop: Decodable {}
@@ -233,6 +234,7 @@ struct OutVideoStart: Encodable {
     let fps: UInt8
     let quality: UInt8
     let codec: String
+    let display: UInt8
 }
 
 struct OutVideoStop: Encodable {

@@ -144,7 +144,8 @@ cargo run -p meshlink-probe -- view --frames 3 --out /tmp/meshlink-frames
 ```
 
 The target needs Screen Recording permission. The probe saves JPEG frames and
-prints their size.
+prints their size. The Mac and Windows viewers can select a display when the
+target reports more than one.
 
 Hardware H.264, which needs ffmpeg with `h264_videotoolbox`:
 

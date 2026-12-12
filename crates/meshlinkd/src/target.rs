@@ -700,14 +700,17 @@ where
                     let key = session.media_s2c;
                     let fps = video.fps.clamp(1, 30);
                     let quality = video.quality.clamp(10, 90);
+                    let display = video.display;
                     println!(
-                        "video started at {fps} fps, quality {quality}, codec {}",
+                        "video started at {fps} fps, quality {quality}, display {display}, codec {}",
                         video.codec
                     );
                     if video.codec.eq_ignore_ascii_case("h264") {
                         tokio::spawn(h264_loop(socket, source, key, fps, quality, stop));
                     } else {
-                        tokio::spawn(video_loop(socket, source, key, fps, quality, stop));
+                        tokio::spawn(video_loop(
+                            socket, source, key, fps, quality, display, stop,
+                        ));
                     }
                 } else {
                     meshlink_capture::request_screen_recording();
@@ -821,6 +824,7 @@ async fn video_loop(
     key: [u8; 32],
     fps: u8,
     quality: u8,
+    display: u8,
     stop: Arc<AtomicBool>,
 ) {
     let sealer = MediaSealer::new(&key);
@@ -833,8 +837,10 @@ async fn video_loop(
         let address = *last_source.lock().expect("last source");
         if let Some(address) = address {
             let frame =
-                tokio::task::spawn_blocking(move || meshlink_capture::capture_jpeg(0, quality))
-                    .await;
+                tokio::task::spawn_blocking(move || {
+                    meshlink_capture::capture_jpeg(display, quality)
+                })
+                .await;
             match frame {
                 Ok(Ok((_width, _height, jpeg))) => {
                     let timestamp = now_ms_u32();

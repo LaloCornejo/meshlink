@@ -32,6 +32,7 @@ final class AppModel: ObservableObject {
     @Published var fileNotice: String?
     @Published var screenOpen = false
     @Published var screenFrame: NSImage?
+    @Published var screenDisplay: UInt8 = 0
     @Published var launchAtLogin = false
     @Published var startupNotice: String?
 
@@ -329,7 +330,8 @@ final class AppModel: ObservableObject {
 
         stopEdge()
         edgeNotice = nil
-        let displayIndex = UInt8(plate.id.split(separator: ":").last.flatMap { UInt8($0) } ?? 0)
+        let displayIndex = UInt8(clamping: Int(plate.displayID ?? 0))
+        screenDisplay = displayIndex
         let client = EdgeClient(
             target: record,
             identity: identity,
@@ -347,6 +349,9 @@ final class AppModel: ObservableObject {
         }
         client.onClipboard = { [weak self] message in
             self?.clipboardNotice = message
+        }
+        client.onNotice = { [weak self] message in
+            self?.edgeNotice = message
         }
         client.onFile = { [weak self] message in
             self?.fileNotice = message
@@ -409,7 +414,26 @@ final class AppModel: ObservableObject {
             return
         }
         screenOpen = true
-        edgeClient.startScreen()
+        edgeClient.startScreen(display: screenDisplay)
+    }
+
+    func selectScreenDisplay(_ display: UInt8) {
+        screenDisplay = display
+        guard screenOpen else { return }
+        edgeClient?.startScreen(display: display)
+    }
+
+    var edgeDisplays: [Plate] {
+        guard let edgePlateID else { return [] }
+        let parts = edgePlateID.split(separator: ":")
+        guard parts.count >= 2 else { return [] }
+        let prefix = "\(parts[0]):\(parts[1])"
+        return plates
+            .filter {
+                ($0.id == prefix || $0.id.hasPrefix(prefix + ":"))
+                    && $0.displayID != nil
+            }
+            .sorted { $0.x < $1.x }
     }
 
     func closeScreen() {

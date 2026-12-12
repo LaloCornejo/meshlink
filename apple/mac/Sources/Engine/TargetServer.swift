@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CryptoKit
 import Foundation
 import MeshlinkKit
@@ -97,7 +98,7 @@ final class TargetSession: @unchecked Sendable {
     var onAuthenticated: ((StoredPeer, Data) -> Void)?
     var onClosed: ((StoredPeer) -> Void)?
     var onLease: ((Bool) -> Void)?
-    var onVideoStart: ((UInt8, UInt8, String, Data) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, String, UInt8, Data) -> Void)?
     var onVideoStop: (() -> Void)?
 
     init(
@@ -244,14 +245,14 @@ final class TargetSession: @unchecked Sendable {
 
     // MARK: Control loop
 
-    func revoke(lease: UInt64) {
+    func revoke(lease: UInt64, reason: String = "local user reclaimed the pointer") {
         guard let sealed else { return }
         Task {
             try? await sealed.send(
                 try Wire.encode(
                     OutLeaseRevoke(
                         lease: lease,
-                        reason: "local user reclaimed the pointer"
+                        reason: reason
                     )
                 )
             )
@@ -273,6 +274,17 @@ final class TargetSession: @unchecked Sendable {
                 try await sendSealed(OutPong(tsMS: ping.tsMS), channel)
             case "lease_request":
                 let request = try Wire.decode(InLeaseRequest.self, from: data)
+                if IsSecureEventInputEnabled() {
+                    try await sendSealed(
+                        OutLeaseDenied(
+                            lease: request.lease,
+                            owner: "local",
+                            reason: "secure input is active"
+                        ),
+                        channel
+                    )
+                    continue
+                }
                 switch lease.request(peer: peerID, lease: request.lease) {
                 case .granted:
                     if let inputKey {
@@ -349,6 +361,7 @@ final class TargetSession: @unchecked Sendable {
                         video.fps,
                         video.quality,
                         video.codec ?? "mjpeg",
+                        video.display ?? 0,
                         mediaKey
                     )
                 }
@@ -559,7 +572,7 @@ final class TargetServer {
     var onState: ((TargetState) -> Void)?
     var onSessions: ((Set<String>) -> Void)?
     var onLease: ((Bool) -> Void)?
-    var onVideoStart: ((UInt8, UInt8, String, Data) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, String, UInt8, Data) -> Void)?
     var onVideoStop: (() -> Void)?
     private var inboundLeaseActive = false
 
@@ -679,9 +692,15 @@ final class TargetServer {
                 self?.leaseChanged(active)
             }
         }
-        session.onVideoStart = { [weak self] fps, quality, codec, key in
+        session.onVideoStart = { [weak self] fps, quality, codec, display, key in
             Task { @MainActor in
-                self?.startVideo(fps: fps, quality: quality, codec: codec, key: key)
+                self?.startVideo(
+                    fps: fps,
+                    quality: quality,
+                    codec: codec,
+                    display: display,
+                    key: key
+                )
             }
         }
         session.onVideoStop = { [weak self] in
@@ -694,13 +713,19 @@ final class TargetServer {
         }
     }
 
-    private func startVideo(fps: UInt8, quality: UInt8, codec: String, key: Data) {
+    private func startVideo(
+        fps: UInt8,
+        quality: UInt8,
+        codec: String,
+        display: UInt8,
+        key: Data
+    ) {
         guard let udp else { return }
         videoSender?.stop()
         let sender = ScreenSender(udp: udp, key: key)
-        sender.start(fps: fps, quality: quality, codec: codec)
+        sender.start(fps: fps, quality: quality, codec: codec, display: display)
         videoSender = sender
-        targetLog.info("screen stream started")
+        targetLog.info("screen stream started on display \(display)")
     }
 
     private func stopVideo() {
@@ -730,6 +755,16 @@ final class TargetServer {
     }
 
     private func pollHome() {
+        if IsSecureEventInputEnabled(), let revoked = lease.revoke() {
+            input.deactivate(peer: revoked.peer)
+            sessions[revoked.peer]?.revoke(
+                lease: revoked.lease,
+                reason: "the target entered secure input"
+            )
+            injector.releaseAll()
+            leaseChanged(false)
+            targetLog.info("secure input released the pointer")
+        }
         if let expired = lease.expire() {
             input.deactivate(peer: expired.peer)
             sessions[expired.peer]?.revoke(lease: expired.lease)

@@ -181,6 +181,17 @@ struct InspectorView: View {
                     edgeButton("Stop edge control", filled: false) {
                         model.stopEdge()
                     }
+                    if let notice = model.edgeNotice {
+                        Text(notice)
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.coral)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(edgeHint(side))
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.faint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 case .failed:
                     if let notice = model.edgeNotice {
                         Text(notice)

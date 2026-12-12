@@ -326,7 +326,7 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 **Total: about 69 developer days.**
 
-### Status 2026-12-11
+### Status 2026-12-12
 
 - M0-M4 complete. Edge switching works both ways: all four outer edges, Home
   reclaim on both machines, one exclusive pointer lease shared with the phone,
@@ -338,13 +338,13 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
   both ways, files both ways with SHA-256 verification, resume from `.parts`,
   Windows drag-and-drop, and GUI auto-retry.
 - M6a complete: MJPEG screen view on iOS, Mac, and Windows, full canvas, and
-  adaptive quality. H.264 is deliberately off. It stays parked until a
-  low-latency pipeline exists.
+  adaptive quality. `video_start` carries a display index, the Windows target
+  captures that display, and the Mac viewer has a display picker. H.264 is
+  deliberately off. It stays parked until a low-latency pipeline exists.
 - M7 mostly complete: real monitor enumeration, both PC displays, synced
-  arrangement with revision last-write-wins, stacked auto-arrange, and an
-  infinite canvas with pan and zoom. Pointer samples now leave the Mac event
-  tap directly and render at 250 Hz on the PC. Screen view still captures
-  display 0 only; per-display selection is open.
+  arrangement with revision last-write-wins, stacked auto-arrange, per-display
+  screen view, and an infinite canvas with pan and zoom. Pointer samples leave
+  the Mac event tap directly and render at 250 Hz on the PC.
 - M9 complete: Tauri Windows shell, tray, close-to-tray, NSIS installer,
   brand, single-instance guard, and the installed app in the interactive
   session.
@@ -360,20 +360,16 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 ### Next, in order
 
-1. Release the inbound lease when macOS secure event input is active. The
-   contract requires it; the target does not check it yet.
-2. Per-display screen view. `video_start` carries no display, and both targets
-   capture display 0. Add a selector in the viewer.
-3. Verify sleep and wake: reconnection, lease release, and no stuck keys.
-4. Clean-machine run: install, grant, pair, and control in under five minutes.
+1. Verify sleep and wake: reconnection, lease release, and no stuck keys.
+2. Clean-machine run: install, grant, pair, and control in under five minutes.
    Steps are in `docs/release-checklist.md`. Deferred by the user for now.
-5. Polish: localization hooks and a first-run onboarding pass.
-6. Write the alternate-transport ADR. LAN and Tailscale remain the only paths.
-7. Optional: Mac-to-PC control from both Mac edges when the Mac is docked
+3. Polish: localization hooks and a first-run onboarding pass.
+4. Write the alternate-transport ADR. LAN and Tailscale remain the only paths.
+5. Optional: Mac-to-PC control from both Mac edges when the Mac is docked
    between the two PC monitors.
-8. H.264 stays parked until a low-latency pipeline exists. MJPEG is the
+6. H.264 stays parked until a low-latency pipeline exists. MJPEG is the
    reliable path.
-9. TestFlight needs a paid Apple account. Not scheduled.
+7. TestFlight needs a paid Apple account. Not scheduled.
 
 ---
 

@@ -22,7 +22,12 @@ struct RootView: View {
                         .frame(width: 1)
 
                     if model.screenOpen {
-                        RemoteScreenCanvas(image: model.screenFrame) {
+                        RemoteScreenCanvas(
+                            image: model.screenFrame,
+                            displays: model.edgeDisplays,
+                            selectedDisplay: model.screenDisplay,
+                            onSelectDisplay: { model.selectScreenDisplay($0) }
+                        ) {
                             model.closeScreen()
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,6 +78,9 @@ struct RootView: View {
 
 struct RemoteScreenCanvas: View {
     let image: NSImage?
+    let displays: [Plate]
+    let selectedDisplay: UInt8
+    let onSelectDisplay: (UInt8) -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -90,6 +98,37 @@ struct RemoteScreenCanvas: View {
                     .foregroundStyle(Theme.faint)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 360)
+            }
+
+            if displays.count > 1 {
+                HStack(spacing: 5) {
+                    ForEach(displays) { plate in
+                        let index = UInt8(clamping: Int(plate.displayID ?? 0))
+                        Button {
+                            onSelectDisplay(index)
+                        } label: {
+                            Text(label(plate))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(
+                                    index == selectedDisplay ? Theme.ink : Theme.muted
+                                )
+                                .lineLimit(1)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background {
+                                    if index == selectedDisplay {
+                                        Capsule().fill(Theme.ion)
+                                    } else {
+                                        Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
+                                    }
+                                }
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
 
             Button(action: onClose) {
@@ -110,6 +149,10 @@ struct RemoteScreenCanvas: View {
             .padding(18)
         }
         .background(Theme.ink)
+    }
+
+    private func label(_ plate: Plate) -> String {
+        plate.name.components(separatedBy: " · ").last ?? plate.name
     }
 }
 
