@@ -14,3 +14,10 @@ xcap = "0.9.11"
 
 [dependencies]
 anyhow.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+] }

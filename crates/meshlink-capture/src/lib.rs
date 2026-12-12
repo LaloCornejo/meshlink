@@ -65,7 +65,11 @@ pub fn capture_jpeg(index: u8, quality: u8) -> Result<(u32, u32, Vec<u8>)> {
         .get(usize::from(index))
         .or_else(|| monitors.first())
         .context("no monitor available")?;
-    let image = monitor.capture_image().context("capture monitor")?;
+    let origin_x = monitor.x().unwrap_or(0);
+    let origin_y = monitor.y().unwrap_or(0);
+    let mut image = monitor.capture_image().context("capture monitor")?;
+    #[cfg(windows)]
+    overlay_cursor(&mut image, origin_x, origin_y);
     let (width, height) = (image.width(), image.height());
     let mut cursor = Cursor::new(Vec::new());
     let mut encoder = JpegEncoder::new_with_quality(&mut cursor, quality.clamp(10, 95));
@@ -76,6 +80,127 @@ pub fn capture_jpeg(index: u8, quality: u8) -> Result<(u32, u32, Vec<u8>)> {
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn capture_jpeg(_index: u8, _quality: u8) -> Result<(u32, u32, Vec<u8>)> {
     anyhow::bail!("screen capture is not supported on this platform")
+}
+
+/// Windows desktop duplication does not include the cursor. Draw it onto a
+/// reusable 32-bit DIB before JPEG encoding.
+#[cfg(windows)]
+fn overlay_cursor(image: &mut image::RgbaImage, origin_x: i32, origin_y: i32) {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::ptr::null_mut;
+
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DrawIconEx, GetCursorInfo, GetIconInfo, CURSORINFO, CURSORINFO_FLAGS, CURSOR_SHOWING,
+        DI_NORMAL, HCURSOR, HICON, ICONINFO,
+    };
+
+    let width = i32::try_from(image.width()).unwrap_or(0);
+    let height = i32::try_from(image.height()).unwrap_or(0);
+    if width <= 0 || height <= 0 {
+        return;
+    }
+
+    unsafe {
+        let mut cursor = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            flags: CURSORINFO_FLAGS(0),
+            hCursor: HCURSOR::default(),
+            ptScreenPos: POINT { x: 0, y: 0 },
+        };
+        if GetCursorInfo(&mut cursor).is_err()
+            || cursor.flags.0 & CURSOR_SHOWING.0 == 0
+            || cursor.hCursor.is_invalid()
+        {
+            return;
+        }
+
+        let x = cursor.ptScreenPos.x - origin_x;
+        let y = cursor.ptScreenPos.y - origin_y;
+        if x < 0 || y < 0 || x >= width || y >= height {
+            return;
+        }
+
+        let mut info = ICONINFO {
+            fIcon: BOOL(0),
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: HBITMAP::default(),
+            hbmColor: HBITMAP::default(),
+        };
+        if GetIconInfo(HICON(cursor.hCursor.0), &mut info).is_err() {
+            return;
+        }
+        let delete_masks = || {
+            let _ = DeleteObject(HGDIOBJ(info.hbmMask.0));
+            let _ = DeleteObject(HGDIOBJ(info.hbmColor.0));
+        };
+
+        let mut header = BITMAPINFO::default();
+        header.bmiHeader = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        };
+        let mut bits: *mut c_void = null_mut();
+        let Ok(bitmap) = CreateDIBSection(None, &header, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            delete_masks();
+            return;
+        };
+        if bits.is_null() {
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            delete_masks();
+            return;
+        }
+
+        let buffer = std::slice::from_raw_parts_mut(
+            bits.cast::<u8>(),
+            usize::try_from(width * height * 4).unwrap_or(0),
+        );
+        for (pixel, target) in image.pixels().zip(buffer.chunks_exact_mut(4)) {
+            target[0] = pixel[2];
+            target[1] = pixel[1];
+            target[2] = pixel[0];
+            target[3] = 0xFF;
+        }
+
+        let hdc: HDC = CreateCompatibleDC(None);
+        let old = SelectObject(hdc, HGDIOBJ(bitmap.0));
+        let _ = DrawIconEx(
+            hdc,
+            x - i32::try_from(info.xHotspot).unwrap_or(0),
+            y - i32::try_from(info.yHotspot).unwrap_or(0),
+            HICON(cursor.hCursor.0),
+            0,
+            0,
+            0,
+            None,
+            DI_NORMAL,
+        );
+        SelectObject(hdc, old);
+        let _ = DeleteDC(hdc);
+
+        for (source, pixel) in buffer.chunks_exact(4).zip(image.pixels_mut()) {
+            *pixel = image::Rgba([source[2], source[1], source[0], 0xFF]);
+        }
+
+        let _ = DeleteObject(HGDIOBJ(bitmap.0));
+        delete_masks();
+    }
 }
 
 #[cfg(target_os = "macos")]

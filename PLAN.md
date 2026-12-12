@@ -310,7 +310,7 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 - **Done when:** text and images sync both ways. A 1 GB file arrives intact with a matching SHA-256.
 
 ### M6 — Screen view (15 days)
-- M6a: MJPEG pipeline at 15 fps, correct input mapping.
+- M6a: MJPEG pipeline at 24 fps, correct input mapping, and a visible cursor.
 - M6b: hardware H.264, adaptive bitrate, WebCodecs decode with a native fallback.
 - **Done when:** 1080p30 at under 150 ms on LAN, stable for 30 minutes.
 
@@ -338,7 +338,7 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
   both ways, files both ways with SHA-256 verification, resume from `.parts`,
   Windows drag-and-drop, and GUI auto-retry.
 - M6a complete: MJPEG screen view on iOS, Mac, and Windows, full canvas, and
-  adaptive quality. `video_start` carries a display index, the Windows target
+  adaptive quality at 24 fps. The Windows capture draws the cursor. `video_start` carries a display index, the Windows target
   captures that display, and the Mac viewer has a display picker. H.264 is
   deliberately off. It stays parked until a low-latency pipeline exists.
 - M7 mostly complete: real monitor enumeration, both PC displays, synced

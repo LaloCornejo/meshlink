@@ -156,14 +156,8 @@ final class EdgeClient {
     private var stopped = false
     private var pendingFile: URL?
     private var mediaKey: Data?
-    private var mediaOpener: MediaOpener?
-    private var frameBuffer = Data()
-    private var frameTimestamp: UInt32 = 0
-    private var hasFrameTimestamp = false
-    private var currentQuality: UInt8 = 55
-    private var lastFrameAt = Date()
-    private var frameCounter = 0
-    private var frameIntervalTotal: TimeInterval = 0
+    private var media: MediaReceiver?
+    private var currentQuality: UInt8 = 50
     private var fileAccepts: [UInt64: CheckedContinuation<UInt64, Never>] = [:]
     private var fileDones: [UInt64: CheckedContinuation<Void, Never>] = [:]
     private var pendingAccepts: [UInt64: UInt64] = [:]
@@ -318,13 +312,21 @@ final class EdgeClient {
             self.sealed = sealed
 
             let udp = EdgeUDPSender(host: host, key: keys.inputClientToServer)
-            let opener = MediaOpener(key: keys.mediaServerToClient)
             self.mediaKey = keys.mediaServerToClient
-            self.mediaOpener = opener
-            udp.onMedia = { [weak self] data in
-                Task { @MainActor in
-                    self?.ingestMedia(data)
+            self.media?.stop()
+            let receiver = MediaReceiver(
+                key: keys.mediaServerToClient,
+                quality: 50,
+                onImage: { [weak self] image in
+                    self?.onFrame?(image)
+                },
+                onQuality: { [weak self] quality in
+                    self?.restartScreen(quality: quality)
                 }
+            )
+            self.media = receiver
+            udp.onMedia = { [weak receiver] data in
+                receiver?.receive(data)
             }
             udp.start()
             self.udp = udp
@@ -606,23 +608,18 @@ final class EdgeClient {
         if let display {
             videoDisplay = display
         }
-        restartScreen(quality: 55)
+        restartScreen(quality: 50)
     }
 
     private func restartScreen(quality: UInt8) {
         guard let sealed, let udp, let mediaKey else { return }
         currentQuality = quality
-        mediaOpener = MediaOpener(key: mediaKey)
-        frameBuffer.removeAll()
-        hasFrameTimestamp = false
-        lastFrameAt = Date()
-        frameCounter = 0
-        frameIntervalTotal = 0
+        media?.reset(key: mediaKey, quality: quality)
         Task {
             try? await sealed.send(
                 try Wire.encode(
                     OutVideoStart(
-                        fps: 15,
+                        fps: 24,
                         quality: quality,
                         codec: "mjpeg",
                         display: videoDisplay
@@ -638,45 +635,7 @@ final class EdgeClient {
         Task {
             try? await sealed.send(try Wire.encode(OutVideoStop()))
         }
-        frameBuffer.removeAll()
-        hasFrameTimestamp = false
-    }
-
-    private func ingestMedia(_ data: Data) {
-        guard let mediaOpener, let (header, payload) = try? mediaOpener.open(data),
-              header.kind == 0
-        else {
-            return
-        }
-        if !hasFrameTimestamp || header.timestampMS != frameTimestamp {
-            frameBuffer.removeAll(keepingCapacity: true)
-            frameTimestamp = header.timestampMS
-            hasFrameTimestamp = true
-        }
-        frameBuffer.append(payload)
-        guard frameBuffer.count < 12_000_000 else {
-            frameBuffer.removeAll()
-            return
-        }
-        if header.flags & 2 != 0, let image = NSImage(data: frameBuffer) {
-            onFrame?(image)
-            frameBuffer.removeAll(keepingCapacity: true)
-            let now = Date()
-            let interval = now.timeIntervalSince(lastFrameAt)
-            lastFrameAt = now
-            frameCounter += 1
-            frameIntervalTotal += interval
-            if frameCounter >= 30 {
-                let average = frameIntervalTotal / Double(frameCounter)
-                frameCounter = 0
-                frameIntervalTotal = 0
-                if average > 0.12, currentQuality > 25 {
-                    restartScreen(quality: currentQuality - 10)
-                } else if average < 0.07, currentQuality < 70 {
-                    restartScreen(quality: min(currentQuality + 5, 70))
-                }
-            }
-        }
+        media?.stop()
     }
 
     func sendFile(_ url: URL) {
@@ -879,6 +838,9 @@ final class EdgeClient {
         capture = nil
         fastMoves?.setOwning(false)
         fastMoves = nil
+        media?.stop()
+        media = nil
+        mediaKey = nil
         udp?.stop()
         udp = nil
         continuation?.finish()

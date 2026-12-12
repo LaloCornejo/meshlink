@@ -1678,6 +1678,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "image",
+ "windows 0.101.0",
  "xcap",
 ]
 
