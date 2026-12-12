@@ -153,7 +153,7 @@ cargo run -p meshlink-probe -- view --codec h264 --seconds 6 --out /tmp/meshlink
 ffprobe /tmp/meshlink-h264/stream.h264
 ```
 
-An in-app viewer is still pending.
+The probe has no viewer. The Mac, Windows, and iOS apps show the live view.
 
 ## Clipboard and files (M5)
 

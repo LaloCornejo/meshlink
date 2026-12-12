@@ -152,14 +152,14 @@ header[20] | tag[16]
 - The header stays in plaintext so a receiver can drop stale packets before
   spending CPU on AEAD.
 
-The sealed datagram is always 36 bytes. The sender repeats each `button` transition three times, 2 ms apart, so a lost
-click does not need a retransmission round trip. Duplicates are detected by
-sequence.
+The sealed datagram is always 36 bytes. Buttons and keys use the reliable
+control channel, so they are sent once. Duplicates are detected by sequence.
 
 ### 4.3 Rate control
 
-- Motion: 120 Hz target, 60 Hz when loss exceeds 2 percent.
-- Never queue motion. Drop the oldest sample.
+- Motion: every captured sample, up to the device rate. The target renders at
+  250 Hz and drops stale samples.
+- No adaptive throttle is implemented. Loss is handled by the replay window.
 - Keyboard and buttons use the control channel, so they are ordered and
   reliable.
 

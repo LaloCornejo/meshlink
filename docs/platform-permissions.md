@@ -33,9 +33,9 @@ System Settings permissions:
 | Screen Recording | `CGPreflightScreenCaptureAccess` | Required in M6. No Info.plist key |
 | Input Monitoring | `IOHIDCheckAccess` | Required for the raw HID path if we use it in M4 |
 
-TCC binds to the code signature. Use a stable bundle identifier and a stable
-local signing certificate from the first build, or the permissions reset on
-every rebuild.
+TCC binds to the code signature. The app now uses the stable
+`meshlink-local` identity from `docs/mac-signing.md`, so grants survive
+rebuilds. Re-grant once after changing the signing identity.
 
 ## Windows
 

@@ -11,7 +11,8 @@ and a six-digit SAS. No cloud account.
 - **macOS app** — Swift/SwiftUI. This surface. Acts as a target, shows the
   discovered devices, and arranges which screen edge leads to which neighbor.
 - **iOS/iPadOS app** — Swift/SwiftUI, built with xtool. Controller only.
-- **Windows client** — Rust `meshlinkd`. Target and edge controller.
+- **Windows client** — Tauri GUI plus the Rust `meshlinkd` sidecar. Target and
+  edge controller.
 
 The Mac app does not embed the Rust daemon. Rust ships on Windows only.
 
@@ -32,8 +33,13 @@ and anything that makes the desk feel unlike one computer.
 ## Truth
 
 - Discovery, the pairing code, and the sealed session exist and are verified.
-- Edge forwarding is the current milestone.
-- The Mac canvas is layout and inspection first; the forwarding engine follows.
+- Edge forwarding works in both directions, with one pointer lease, Home
+  reclaim, clipboard, files, screen view, layout sync, and launch at login.
+- The Mac canvas is the live arrangement surface; the forwarding engine uses
+  the same geometry.
+- Remaining: clean-machine validation, secure-input lease release, sleep and
+  wake verification, localization and first-run polish, and the alternate
+  transport ADR.
 
 ## Non-goals
 

@@ -119,10 +119,11 @@ ping, pong, error
 
 - UDP on port 47801.
 - Pointer motion only. Keyboard and buttons stay on the reliable channel.
-- 40-byte sealed datagrams at 120 Hz. About 5 KB/s. Negligible.
+- 36-byte sealed datagrams per captured sample, up to the device rate.
 - Sequence number and timestamp. Drop older packets. Never queue motion.
 - Absolute normalized coordinates per display. This avoids drift and handles DPI.
-- Adaptive rate: 120 Hz on a clean link, 60 Hz under loss.
+- The target re-renders at 250 Hz and snaps after an idle gap.
+- No adaptive throttle. Loss is handled by the replay window.
 
 ### 4.5 Media channel
 
@@ -261,7 +262,7 @@ Why Tauri for the Mac as well: one input-injection implementation, one protocol 
 | Input | UDP `47801`, stream 0 |
 | Media | UDP `47801`, stream 1 |
 | Max control frame | 1 MiB (bulk uses chunked frames) |
-| Input rate | 120 Hz adaptive |
+| Input rate | device rate, 250 Hz target render |
 | Keepalive | WS ping every 5 s, UDP hello every 10 s |
 | Clock | Monotonic milliseconds in the session |
 
@@ -342,7 +343,8 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 - M7 mostly complete: real monitor enumeration, both PC displays, synced
   arrangement with revision last-write-wins, stacked auto-arrange, and an
   infinite canvas with pan and zoom. Pointer samples now leave the Mac event
-  tap directly and render at 250 Hz on the PC.
+  tap directly and render at 250 Hz on the PC. Screen view still captures
+  display 0 only; per-display selection is open.
 - M9 complete: Tauri Windows shell, tray, close-to-tray, NSIS installer,
   brand, single-instance guard, and the installed app in the interactive
   session.
@@ -358,13 +360,20 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 ### Next, in order
 
-1. Clean-machine run: install, grant, pair, and control in under five minutes.
-   Steps are in `docs/release-checklist.md`.
-2. Optional: Mac-to-PC control from both Mac edges when the Mac is docked
+1. Release the inbound lease when macOS secure event input is active. The
+   contract requires it; the target does not check it yet.
+2. Per-display screen view. `video_start` carries no display, and both targets
+   capture display 0. Add a selector in the viewer.
+3. Verify sleep and wake: reconnection, lease release, and no stuck keys.
+4. Clean-machine run: install, grant, pair, and control in under five minutes.
+   Steps are in `docs/release-checklist.md`. Deferred by the user for now.
+5. Polish: localization hooks and a first-run onboarding pass.
+6. Write the alternate-transport ADR. LAN and Tailscale remain the only paths.
+7. Optional: Mac-to-PC control from both Mac edges when the Mac is docked
    between the two PC monitors.
-3. H.264 stays parked until a low-latency pipeline exists. MJPEG is the
+8. H.264 stays parked until a low-latency pipeline exists. MJPEG is the
    reliable path.
-4. TestFlight needs a paid Apple account. Not scheduled.
+9. TestFlight needs a paid Apple account. Not scheduled.
 
 ---
 
@@ -415,18 +424,21 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 ---
 
-## 10. Immediate next steps (M0)
+## 10. Historical M0 checklist (complete)
 
 1. Create the workspace and CI.
 2. Write `docs/protocol.md` and ADR 0001 (transport), 0002 (crypto), 0003 (desktop stack), 0004 (pairing).
 3. Build `meshlink-probe` and prove mDNS plus WebSocket echo between the Mac and the iPhone.
 4. Record the first latency baseline.
 
-Nothing else starts until this plan is confirmed.
+The live status is section 6.
 
 ---
 
 ## 11. Progress log
+
+Historical entries. Superseded `Pending` and `Next` lines are kept for context;
+section 6 is the live status.
 
 ### M0 — complete, 2026-12-09
 
