@@ -327,18 +327,39 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 ### Status 2026-12-11
 
-- M4 is complete: Mac and PC edge switching work in both directions, including
-  top and bottom on Windows. A single exclusive pointer lease arbitrates the
-  two edges and the phone controller. Home reclaims the pointer on either side.
-- M7 is partially complete: both PC monitors appear with real sizes, and the
-  layout canvas syncs between the Mac app and the Windows GUI. The Mac can sit
-  between the two PC displays visually; routing the internal monitor boundary
-  through the Mac is still pending.
-- M9 is complete: the Tauri Windows client has a tray, close-to-tray behavior,
-  a real installer, the meshlink brand, and a single-instance guard.
-- M5 and M6 remain: the clipboard and file pipeline exists in the engine and
-  the Apple clients, but the Windows GUI does not expose it yet. Screen view
-  exists on iOS; the Windows GUI and the final H.264 tuning are pending.
+- M0-M4 complete. Edge switching works both ways: all four outer edges, Home
+  reclaim on both machines, one exclusive pointer lease shared with the phone,
+  and cursor hiding on both sides. PC-to-Mac crossing at an internal monitor
+  boundary works when the Mac is docked between two PC monitors. Starting
+  Mac-to-PC control from both Mac edges in that same dock is the remaining
+  edge case.
+- M5 complete on the Mac, the Windows GUI, and iOS: text and PNG clipboard
+  both ways, files both ways with SHA-256 verification, resume from `.parts`,
+  Windows drag-and-drop, and GUI auto-retry.
+- M6a complete: MJPEG screen view on iOS, Mac, and Windows, full canvas, and
+  adaptive quality. H.264 is deliberately off. It stays parked until a
+  low-latency pipeline exists.
+- M7 mostly complete: real monitor enumeration, both PC displays, synced
+  arrangement with revision last-write-wins, stacked auto-arrange, and an
+  infinite canvas with pan and zoom. Pointer samples now leave the Mac event
+  tap directly and render at 250 Hz on the PC.
+- M9 complete: Tauri Windows shell, tray, close-to-tray, NSIS installer,
+  brand, single-instance guard, and the installed app in the interactive
+  session.
+- Not started: launch at login on Mac and Windows, macOS DMG packaging, a
+  stable local signing identity so TCC grants survive rebuilds, and the
+  clean-machine install test from M8.
+
+### Next, in order
+
+1. Re-grant Accessibility and Screen Recording, then verify the new pointer
+   pipeline, the two PC plates, and the absence of the `Lalo-OvO` peer plate.
+2. Launch at login. Mac uses `SMAppService.mainApp`; Windows writes an HKCU
+   Run entry or uses the Tauri autostart plugin, plus start-minimized to tray.
+3. Stable local code signing. A self-signed code-signing certificate keeps the
+   TCC designated requirement stable across rebuilds.
+4. macOS DMG. Release build, drag-to-Applications layout, signing notes.
+5. Clean-machine run: install, grant, pair, and control in under five minutes.
 
 ---
 
