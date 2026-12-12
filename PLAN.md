@@ -346,20 +346,24 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 - M9 complete: Tauri Windows shell, tray, close-to-tray, NSIS installer,
   brand, single-instance guard, and the installed app in the interactive
   session.
-- Not started: launch at login on Mac and Windows, macOS DMG packaging, a
-  stable local signing identity so TCC grants survive rebuilds, and the
-  clean-machine install test from M8.
+- Launch at login is done on both apps. The Mac uses `SMAppService.mainApp`
+  with a sidebar toggle and a menu bar item. Windows writes an HKCU Run entry
+  with `--minimized`, starts in the tray, defaults on once, and exposes a
+  sidebar toggle.
+- A self-signed `meshlink-local` code-signing certificate now signs the Mac
+  app. The designated requirement is stable, so Accessibility and Screen
+  Recording grants survive rebuilds. `docs/mac-signing.md` documents setup.
+- M8 is nearly complete. The Windows NSIS installer and the macOS DMG both
+  build. The DMG lands in `apple/mac/dist/meshlink-0.1.0.dmg`.
 
 ### Next, in order
 
-1. Re-grant Accessibility and Screen Recording, then verify the new pointer
-   pipeline, the two PC plates, and the absence of the `Lalo-OvO` peer plate.
-2. Launch at login. Mac uses `SMAppService.mainApp`; Windows writes an HKCU
-   Run entry or uses the Tauri autostart plugin, plus start-minimized to tray.
-3. Stable local code signing. A self-signed code-signing certificate keeps the
-   TCC designated requirement stable across rebuilds.
-4. macOS DMG. Release build, drag-to-Applications layout, signing notes.
-5. Clean-machine run: install, grant, pair, and control in under five minutes.
+1. Clean-machine run: install, grant, pair, and control in under five minutes.
+2. Optional: Mac-to-PC control from both Mac edges when the Mac is docked
+   between the two PC monitors.
+3. H.264 stays parked until a low-latency pipeline exists. MJPEG is the
+   reliable path.
+4. TestFlight needs a paid Apple account. Not scheduled.
 
 ---
 

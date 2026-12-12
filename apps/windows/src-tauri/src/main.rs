@@ -4,6 +4,22 @@ mod commands;
 mod engine;
 mod monitors;
 mod parse;
+#[cfg(windows)]
+mod startup;
+#[cfg(not(windows))]
+mod startup {
+    pub fn enabled() -> bool {
+        false
+    }
+
+    pub fn set_enabled(_enabled: bool) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn refresh() {}
+
+    pub fn apply_default(_app: &tauri::AppHandle) {}
+}
 mod state;
 mod tray;
 
@@ -41,12 +57,26 @@ fn main() {
             commands::activity,
             commands::unpair,
             commands::open_data_dir,
+            commands::set_launch_at_login,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             if let Err(error) = tray::setup(&handle) {
                 app.state::<state::AppState>()
                     .log("app", &format!("tray: {error}"));
+            }
+            if !cfg!(debug_assertions) {
+                startup::refresh();
+            }
+            startup::apply_default(&handle);
+            let minimized = std::env::args().any(|arg| arg == "--minimized");
+            if let Some(window) = app.get_webview_window("main") {
+                if minimized {
+                    let _ = window.hide();
+                } else {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                }
             }
             engine::auto_start(&handle);
 

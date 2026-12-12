@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::engine;
 use crate::monitors;
+use crate::startup;
 use crate::state::{self, ActivityView, AppState, LayoutSettings, MacView, PeerView, Status};
 
 #[tauri::command]
@@ -95,6 +96,7 @@ pub fn status(app: AppHandle, state: State<'_, AppState>) -> Status {
         mac,
         pairing,
         last_line,
+        launch_at_login: startup::enabled(),
     }
 }
 
@@ -241,4 +243,10 @@ pub fn open_data_dir() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|error| format!("open {}: {error}", dir.display()))
+}
+
+#[tauri::command]
+pub fn set_launch_at_login(enabled: bool) -> Result<bool, String> {
+    startup::set_enabled(enabled)?;
+    Ok(startup::enabled())
 }

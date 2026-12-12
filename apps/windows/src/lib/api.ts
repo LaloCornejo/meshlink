@@ -30,4 +30,6 @@ export const api = {
   activity: (since: number) => invoke<ActivityView>("activity", { since }),
   unpair: (deviceId: string) => invoke<void>("unpair", { deviceId }),
   openDataDir: () => invoke<void>("open_data_dir"),
+  setLaunchAtLogin: (enabled: boolean) =>
+    invoke<boolean>("set_launch_at_login", { enabled }),
 };

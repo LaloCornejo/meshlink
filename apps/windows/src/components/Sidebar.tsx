@@ -21,6 +21,7 @@ interface SidebarProps {
   onStopTarget: () => void;
   onStartEdge: (side: EdgeSide) => void;
   onStopEdge: () => void;
+  onSetLaunchAtLogin: (enabled: boolean) => void;
 }
 
 function PlatformIcon({ platform }: { platform: Platform }) {
@@ -63,6 +64,7 @@ export function Sidebar({
   onStopTarget,
   onStartEdge,
   onStopEdge,
+  onSetLaunchAtLogin,
 }: SidebarProps) {
   const monitors = plates.filter((plate) => plate.kind === "monitor");
   const mac = plates.find((plate) => plate.kind === "mac");
@@ -192,6 +194,18 @@ export function Sidebar({
           )}
         </section>
       )}
+
+      <section className="sidebar__startup">
+        <p className="micro sidebar__micro">Startup</p>
+        <label className="startup-toggle">
+          <input
+            checked={status.launchAtLogin}
+            onChange={(event) => onSetLaunchAtLogin(event.target.checked)}
+            type="checkbox"
+          />
+          <span>Launch at login</span>
+        </label>
+      </section>
 
       <div className="sidebar__spacer" />
 

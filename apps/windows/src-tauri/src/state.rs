@@ -319,6 +319,7 @@ pub struct Status {
     pub mac: Option<MacView>,
     pub pairing: PairingView,
     pub last_line: Option<String>,
+    pub launch_at_login: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

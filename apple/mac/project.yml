@@ -51,6 +51,8 @@ targets:
       properties:
         CFBundleDisplayName: meshlink
         CFBundleIconFile: AppIcon
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: "15.0"
         NSLocalNetworkUsageDescription: meshlink finds your other devices on this network.

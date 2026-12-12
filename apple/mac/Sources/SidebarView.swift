@@ -68,7 +68,28 @@ struct SidebarView: View {
                 .padding(.horizontal, 10)
             }
 
-            Spacer(minLength: 20)
+            Spacer(minLength: 16)
+
+            VStack(alignment: .leading, spacing: 8) {
+                MicroLabel("Startup")
+                Toggle("Launch at login", isOn: Binding(
+                    get: { model.launchAtLogin },
+                    set: { model.setLaunchAtLogin($0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(Theme.ion)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.muted)
+                if let notice = model.startupNotice {
+                    Text(notice)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Theme.coral)
+                        .lineLimit(2)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
 
             VStack(alignment: .leading, spacing: 10) {
                 MicroLabel("Permissions")

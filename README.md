@@ -7,7 +7,7 @@ Codename: `meshlink`. Brand name comes before release.
 
 ## Status
 
-Working prototype, 2026-12-10.
+Working prototype, 2026-12-11.
 
 - iPhone 15 on iOS 27.3 controls a Mac and a Windows PC over LAN or Tailscale.
 - Pairing with a scanned QR and a six-digit SAS.
@@ -15,15 +15,17 @@ Working prototype, 2026-12-10.
 - Sealed control frames and UDP input, with a 5 s keepalive and idle-sleep guard.
 - The iOS app builds with xtool.
 - The SwiftUI Mac app is the Mac target: WebSocket control, sealed UDP input,
-  CGEvent injection, clipboard, file transfer, QR pairing, and the freeform
-  edge arrangement canvas.
+  CGEvent injection, clipboard, file transfer, QR pairing, launch at login,
+  and the freeform edge arrangement canvas.
+- The Mac app ships as a signed DMG. A local code-signing identity keeps TCC
+  grants across rebuilds.
 - The PC target runs the Rust `meshlinkd`; Rust ships on Windows.
 
 Edge switching works both ways between the Mac and the PC. Pointer, clicks,
 keyboard, scroll, cursor hiding, and return are verified. The Windows side uses
 low-level hooks and must run in the interactive desktop session. The Windows
-GUI lives in `apps/windows/`; its runtime test on the PC, the in-app screen
-viewer, and the ATS exception remain. See `PLAN.md`.
+GUI lives in `apps/windows/` with clipboard, files, and the screen viewer.
+Both apps can launch at login. See `PLAN.md`.
 
 ## Layout
 
@@ -209,6 +211,26 @@ See `apps/windows/README.md` for the PC steps and the tray behavior. The app
 starts `meshlinkd.exe` as a sidecar without a console. `MESHLINKD_BIN` overrides
 the engine path. The pairing listener uses port 47802 so the target keeps
 running on 47800.
+
+## macOS client
+
+`apple/mac/` is the SwiftUI Mac app. It is both target and controller.
+
+Build, install, and relaunch with the local signing identity:
+
+```sh
+./apple/mac/scripts/build-install.sh
+```
+
+Package a drag-to-Applications DMG:
+
+```sh
+./apple/mac/scripts/package-dmg.sh
+```
+
+The DMG lands in `apple/mac/dist/`. See `docs/mac-signing.md` for the local
+code-signing certificate. The stable identity keeps Accessibility and Screen
+Recording grants across rebuilds.
 
 ## macOS input (M2)
 

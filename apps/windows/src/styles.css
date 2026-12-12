@@ -1706,3 +1706,29 @@ textarea {
   touch-action: none;
   z-index: 0;
 }
+
+.sidebar__startup {
+  margin-top: 22px;
+}
+
+.startup-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.startup-toggle:hover {
+  color: var(--text);
+}
+
+.startup-toggle input {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: var(--ion);
+}

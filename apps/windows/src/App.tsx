@@ -125,6 +125,13 @@ export function App() {
     }
   };
 
+  const setLaunchAtLogin = (enabled: boolean) => {
+    void api
+      .setLaunchAtLogin(enabled)
+      .then(() => refresh())
+      .catch((error: unknown) => setNotice(String(error)));
+  };
+
   const openScreen = () => {
     setScreenOpen(true);
     void act(api.startScreen);
@@ -184,6 +191,7 @@ export function App() {
           effectiveSide={effectiveSide}
           onPair={() => setPairingOpen(true)}
           onSelect={setSelectedId}
+          onSetLaunchAtLogin={setLaunchAtLogin}
           onStartEdge={(side) =>
             void act(() => api.startEdge(side, placement.boundaryX))
           }

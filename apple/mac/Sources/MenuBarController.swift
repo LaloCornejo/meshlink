@@ -47,6 +47,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let target = item("Target: \(model.targetState == .live ? "live" : "offline")", nil)
             target.isEnabled = false
             menu.addItem(target)
+
+            let login = item("Launch at login", #selector(toggleLaunchAtLogin))
+            login.state = model.launchAtLogin ? .on : .off
+            menu.addItem(login)
         }
 
         menu.addItem(.separator())
@@ -66,6 +70,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleEdge() {
         model?.toggleEdge()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        guard let model else { return }
+        model.setLaunchAtLogin(!model.launchAtLogin)
     }
 
     @objc private func quit() {

@@ -57,6 +57,7 @@ export interface Status {
   mac: MacView | null;
   pairing: PairingView;
   lastLine: string | null;
+  launchAtLogin: boolean;
 }
 
 export interface Point {

@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import MeshlinkKit
+import ServiceManagement
 import SwiftUI
 
 @MainActor
@@ -31,6 +32,8 @@ final class AppModel: ObservableObject {
     @Published var fileNotice: String?
     @Published var screenOpen = false
     @Published var screenFrame: NSImage?
+    @Published var launchAtLogin = false
+    @Published var startupNotice: String?
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
@@ -53,6 +56,7 @@ final class AppModel: ObservableObject {
         pairedPeers = visiblePeers()
         startTarget()
         startDiscovery()
+        configureLaunchAtLogin()
         menuBar = MenuBarController(model: self)
     }
 
@@ -140,6 +144,37 @@ final class AppModel: ObservableObject {
         }
         save()
         syncLayout()
+    }
+
+    // MARK: Startup
+
+    func refreshLaunchAtLogin() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            startupNotice = nil
+        } catch {
+            startupNotice = error.localizedDescription
+        }
+        UserDefaults.standard.set(true, forKey: "mac.launchAtLogin.chosen")
+        refreshLaunchAtLogin()
+    }
+
+    private func configureLaunchAtLogin() {
+        if !UserDefaults.standard.bool(forKey: "mac.launchAtLogin.chosen") {
+            UserDefaults.standard.set(true, forKey: "mac.launchAtLogin.chosen")
+            if SMAppService.mainApp.status == .notRegistered {
+                try? SMAppService.mainApp.register()
+            }
+        }
+        refreshLaunchAtLogin()
     }
 
     // MARK: Permissions
