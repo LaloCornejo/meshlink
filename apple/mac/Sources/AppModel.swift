@@ -35,6 +35,8 @@ final class AppModel: ObservableObject {
     @Published var screenDisplay: UInt8 = 0
     @Published var launchAtLogin = false
     @Published var startupNotice: String?
+    @Published var leftSidebarCollapsed = false
+    @Published var rightSidebarCollapsed = false
 
     private let browser = PeerBrowser()
     private let defaultsKey = "mac.layout.v1"
@@ -49,6 +51,8 @@ final class AppModel: ObservableObject {
     private var menuBar: MenuBarController?
 
     init() {
+        leftSidebarCollapsed = UserDefaults.standard.bool(forKey: "mac.leftSidebarCollapsed")
+        rightSidebarCollapsed = UserDefaults.standard.bool(forKey: "mac.rightSidebarCollapsed")
         loadIdentity()
         loadLayout()
         mergeTargets()
@@ -145,6 +149,24 @@ final class AppModel: ObservableObject {
         }
         save()
         syncLayout()
+    }
+
+    // MARK: Sidebars
+
+    func toggleLeftSidebar() {
+        leftSidebarCollapsed.toggle()
+        UserDefaults.standard.set(
+            leftSidebarCollapsed,
+            forKey: "mac.leftSidebarCollapsed"
+        )
+    }
+
+    func toggleRightSidebar() {
+        rightSidebarCollapsed.toggle()
+        UserDefaults.standard.set(
+            rightSidebarCollapsed,
+            forKey: "mac.rightSidebarCollapsed"
+        )
     }
 
     // MARK: Startup

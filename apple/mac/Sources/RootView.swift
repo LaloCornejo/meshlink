@@ -6,20 +6,23 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        GeometryReader { proxy in
-            let showInspector = proxy.size.width >= 1060
+        let showInspector = !model.rightSidebarCollapsed
 
-            VStack(spacing: 0) {
-                HeaderView()
-                Hairline()
+        VStack(spacing: 0) {
+            HeaderView()
+            Hairline()
 
-                HStack(spacing: 0) {
-                    SidebarView()
-                        .frame(width: 238)
+            HStack(spacing: 0) {
+                    if !model.leftSidebarCollapsed {
+                        SidebarView()
+                            .frame(width: 238)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
 
-                    Rectangle()
-                        .fill(Theme.hairline)
-                        .frame(width: 1)
+                        Rectangle()
+                            .fill(Theme.hairline)
+                            .frame(width: 1)
+                            .transition(.opacity)
+                    }
 
                     if model.screenOpen {
                         RemoteScreenCanvas(
@@ -40,16 +43,19 @@ struct RootView: View {
                         Rectangle()
                             .fill(Theme.hairline)
                             .frame(width: 1)
+                            .transition(.opacity)
 
                         InspectorView()
                             .frame(width: 264)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                .frame(maxHeight: .infinity)
+            .frame(maxHeight: .infinity)
+            .animation(.easeInOut(duration: 0.22), value: model.leftSidebarCollapsed)
+            .animation(.easeInOut(duration: 0.22), value: model.rightSidebarCollapsed)
 
-                Hairline()
-                StatusBarView()
-            }
+            Hairline()
+            StatusBarView()
         }
         .background(Theme.ink)
         .frame(minWidth: 860, minHeight: 600)
@@ -178,6 +184,23 @@ struct HeaderView: View {
 
             Spacer()
 
+            HStack(spacing: 3) {
+                sidebarButton(
+                    "sidebar.left",
+                    collapsed: model.leftSidebarCollapsed,
+                    help: model.leftSidebarCollapsed ? "Show left sidebar" : "Hide left sidebar"
+                ) {
+                    model.toggleLeftSidebar()
+                }
+                sidebarButton(
+                    "sidebar.right",
+                    collapsed: model.rightSidebarCollapsed,
+                    help: model.rightSidebarCollapsed ? "Show right sidebar" : "Hide right sidebar"
+                ) {
+                    model.toggleRightSidebar()
+                }
+            }
+
             Menu {
                 Button {
                     model.presentPairing()
@@ -237,6 +260,27 @@ struct HeaderView: View {
                 .frame(width: 190, height: 60)
                 .padding(.leading, 86)
         }
+    }
+
+    private func sidebarButton(
+        _ symbol: String,
+        collapsed: Bool,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(collapsed ? Theme.faint : Theme.muted)
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(collapsed ? Color.clear : Theme.hairline.opacity(0.55))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }
 

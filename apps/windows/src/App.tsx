@@ -35,6 +35,24 @@ export function App() {
   const [dragging, setDragging] = useState(false);
   const [screenOpen, setScreenOpen] = useState(false);
   const [screenFrame, setScreenFrame] = useState<string | null>(null);
+  const [leftCollapsed, setLeftCollapsed] = useState(
+    () => localStorage.getItem("meshlink.sidebar.left") === "1",
+  );
+  const [rightCollapsed, setRightCollapsed] = useState(
+    () => localStorage.getItem("meshlink.sidebar.right") === "1",
+  );
+
+  const toggleLeft = () => {
+    const next = !leftCollapsed;
+    setLeftCollapsed(next);
+    localStorage.setItem("meshlink.sidebar.left", next ? "1" : "0");
+  };
+
+  const toggleRight = () => {
+    const next = !rightCollapsed;
+    setRightCollapsed(next);
+    localStorage.setItem("meshlink.sidebar.right", next ? "1" : "0");
+  };
 
   const plates = useMemo(
     () => (status && layout ? buildPlates(status, layout) : []),
@@ -183,9 +201,22 @@ export function App() {
         </div>
       )}
 
-      <TitleBar status={status} onPair={() => setPairingOpen(true)} />
+      <TitleBar
+        leftCollapsed={leftCollapsed}
+        onPair={() => setPairingOpen(true)}
+        onToggleLeft={toggleLeft}
+        onToggleRight={toggleRight}
+        rightCollapsed={rightCollapsed}
+        status={status}
+      />
 
-      <div className="app-body">
+      <div
+        className={`app-body${leftCollapsed ? " app-body--left-collapsed" : ""}${
+          rightCollapsed ? " app-body--right-collapsed" : ""
+        }`}
+      >
+        {!leftCollapsed && (
+          <>
         <Sidebar
           between={placement.between}
           effectiveSide={effectiveSide}
@@ -203,6 +234,8 @@ export function App() {
           status={status}
         />
         <div className="body-divider" />
+          </>
+        )}
         {screenOpen ? (
           <ScreenStage frame={screenFrame} onClose={closeScreen} />
         ) : (
@@ -216,6 +249,8 @@ export function App() {
             status={status}
           />
         )}
+        {!rightCollapsed && (
+          <>
         <div className="body-divider body-divider--inspector" />
         <Inspector
           onOpenScreen={openScreen}
@@ -239,6 +274,8 @@ export function App() {
           selected={selected}
           status={status}
         />
+          </>
+        )}
       </div>
 
       <StatusBar onActivity={() => setActivityOpen(true)} status={status} />

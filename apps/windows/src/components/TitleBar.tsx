@@ -1,5 +1,12 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Maximize2, Minus, Plus, X } from "lucide-react";
+import {
+  Maximize2,
+  Minus,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  X,
+} from "lucide-react";
 
 import { groupId, shortId } from "../lib/format";
 import type { Status } from "../types";
@@ -8,9 +15,20 @@ import { BrandMark } from "./BrandMark";
 interface TitleBarProps {
   status: Status;
   onPair: () => void;
+  leftCollapsed: boolean;
+  rightCollapsed: boolean;
+  onToggleLeft: () => void;
+  onToggleRight: () => void;
 }
 
-export function TitleBar({ status, onPair }: TitleBarProps) {
+export function TitleBar({
+  status,
+  onPair,
+  leftCollapsed,
+  rightCollapsed,
+  onToggleLeft,
+  onToggleRight,
+}: TitleBarProps) {
   const appWindow = getCurrentWindow();
 
   const minimize = () => {
@@ -50,6 +68,27 @@ export function TitleBar({ status, onPair }: TitleBarProps) {
       <div className="titlebar__drag" data-tauri-drag-region />
 
       <div className="titlebar__actions">
+        <button
+          aria-label={leftCollapsed ? "Show left sidebar" : "Hide left sidebar"}
+          aria-pressed={!leftCollapsed}
+          className={`sidebar-toggle${leftCollapsed ? "" : " sidebar-toggle--on"}`}
+          onClick={onToggleLeft}
+          title={leftCollapsed ? "Show left sidebar" : "Hide left sidebar"}
+          type="button"
+        >
+          <PanelLeft aria-hidden="true" size={13} strokeWidth={1.6} />
+        </button>
+        <button
+          aria-label={rightCollapsed ? "Show right sidebar" : "Hide right sidebar"}
+          aria-pressed={!rightCollapsed}
+          className={`sidebar-toggle${rightCollapsed ? "" : " sidebar-toggle--on"}`}
+          onClick={onToggleRight}
+          title={rightCollapsed ? "Show right sidebar" : "Hide right sidebar"}
+          type="button"
+        >
+          <PanelRight aria-hidden="true" size={13} strokeWidth={1.6} />
+        </button>
+
         <div className="local-pill" title={groupId(status.deviceId)}>
           <span className={`state-dot ${dot}`} />
           <span>{status.name}</span>

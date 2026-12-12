@@ -1530,11 +1530,10 @@ textarea {
 
 @media (max-width: 1120px) {
   .app-body {
-    grid-template-columns: 210px 1px minmax(0, 1fr);
+    grid-template-columns: 200px 1px minmax(0, 1fr) 1px 240px;
   }
 
-  .body-divider--inspector,
-  .inspector {
+  .local-pill__id {
     display: none;
   }
 
@@ -1545,11 +1544,7 @@ textarea {
 
 @media (max-width: 1000px) {
   .app-body {
-    grid-template-columns: 200px 1px minmax(0, 1fr);
-  }
-
-  .local-pill__id {
-    display: none;
+    grid-template-columns: 190px 1px minmax(0, 1fr) 1px 230px;
   }
 }
 
@@ -1731,4 +1726,38 @@ textarea {
   height: 12px;
   margin: 0;
   accent-color: var(--ion);
+}
+
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.sidebar-toggle:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.sidebar-toggle--on {
+  color: var(--muted);
+}
+
+.app-body--left-collapsed {
+  grid-template-columns: minmax(0, 1fr) 1px 280px;
+}
+
+.app-body--right-collapsed {
+  grid-template-columns: 238px 1px minmax(0, 1fr);
+}
+
+.app-body--left-collapsed.app-body--right-collapsed {
+  grid-template-columns: minmax(0, 1fr);
 }
