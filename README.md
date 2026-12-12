@@ -230,7 +230,8 @@ Package a drag-to-Applications DMG:
 
 The DMG lands in `apple/mac/dist/`. See `docs/mac-signing.md` for the local
 code-signing certificate. The stable identity keeps Accessibility and Screen
-Recording grants across rebuilds.
+Recording grants across rebuilds. `docs/release-checklist.md` covers a clean
+install on both platforms.
 
 ## macOS input (M2)
 

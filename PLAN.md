@@ -359,6 +359,7 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 ### Next, in order
 
 1. Clean-machine run: install, grant, pair, and control in under five minutes.
+   Steps are in `docs/release-checklist.md`.
 2. Optional: Mac-to-PC control from both Mac edges when the Mac is docked
    between the two PC monitors.
 3. H.264 stays parked until a low-latency pipeline exists. MJPEG is the
