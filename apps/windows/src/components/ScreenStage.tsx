@@ -12,7 +12,7 @@ export function ScreenStage({
       <div className="screen-stage__bar">
         <div className="screen-stage__title">
           <span className="micro">Remote screen</span>
-          <span className="screen-stage__hint">MJPEG · 15 fps</span>
+          <span className="screen-stage__hint">MJPEG · 24 fps</span>
         </div>
         <button
           className="secondary-button screen-stage__close"

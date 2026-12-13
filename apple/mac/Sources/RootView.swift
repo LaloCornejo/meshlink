@@ -24,19 +24,44 @@ struct RootView: View {
                             .transition(.opacity)
                     }
 
-                    if model.screenOpen {
-                        RemoteScreenCanvas(
-                            image: model.screenFrame,
-                            displays: model.edgeDisplays,
-                            selectedDisplay: model.screenDisplay,
-                            onSelectDisplay: { model.selectScreenDisplay($0) }
-                        ) {
-                            model.closeScreen()
+                    Group {
+                        if model.screenOpen {
+                            RemoteScreenCanvas(
+                                image: model.screenFrame,
+                                displays: model.edgeDisplays,
+                                selectedDisplay: model.screenDisplay,
+                                onSelectDisplay: { model.selectScreenDisplay($0) }
+                            ) {
+                                model.closeScreen()
+                            }
+                        } else {
+                            CanvasPane()
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        CanvasPane()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .bottomLeading) {
+                        if model.leftSidebarCollapsed {
+                            floatingPaneButton(
+                                "sidebar.left",
+                                label: "Sidebar",
+                                help: "Show left sidebar"
+                            ) {
+                                model.toggleLeftSidebar()
+                            }
+                            .padding(14)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if model.rightSidebarCollapsed {
+                            floatingPaneButton(
+                                "sidebar.right",
+                                label: "Inspector",
+                                help: "Show right sidebar"
+                            ) {
+                                model.toggleRightSidebar()
+                            }
+                            .padding(14)
+                        }
                     }
 
                     if showInspector {
@@ -184,23 +209,6 @@ struct HeaderView: View {
 
             Spacer()
 
-            HStack(spacing: 3) {
-                sidebarButton(
-                    "sidebar.left",
-                    collapsed: model.leftSidebarCollapsed,
-                    help: model.leftSidebarCollapsed ? "Show left sidebar" : "Hide left sidebar"
-                ) {
-                    model.toggleLeftSidebar()
-                }
-                sidebarButton(
-                    "sidebar.right",
-                    collapsed: model.rightSidebarCollapsed,
-                    help: model.rightSidebarCollapsed ? "Show right sidebar" : "Hide right sidebar"
-                ) {
-                    model.toggleRightSidebar()
-                }
-            }
-
             Menu {
                 Button {
                     model.presentPairing()
@@ -262,26 +270,30 @@ struct HeaderView: View {
         }
     }
 
-    private func sidebarButton(
-        _ symbol: String,
-        collapsed: Bool,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
+}
+
+private func floatingPaneButton(
+    _ symbol: String,
+    label: String,
+    help: String,
+    action: @escaping () -> Void
+) -> some View {
+    Button(action: action) {
+        HStack(spacing: 5) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(collapsed ? Theme.faint : Theme.muted)
-                .frame(width: 24, height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(collapsed ? Color.clear : Theme.hairline.opacity(0.55))
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .font(.system(size: 10, weight: .semibold))
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
         }
-        .buttonStyle(.plain)
-        .help(help)
+        .foregroundStyle(Theme.muted)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Theme.panel.opacity(0.94)))
+        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+        .contentShape(Capsule())
     }
+    .buttonStyle(.plain)
+    .help(help)
 }
 
 struct StatusBarView: View {

@@ -6,8 +6,7 @@ struct InspectorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let plate = model.selectedPlate {
-                MicroLabel("Screen")
-                    .padding(.top, 26)
+                paneHeader
 
                 Text(plate.name)
                     .font(.display(21))
@@ -118,8 +117,7 @@ struct InspectorView: View {
                         .padding(.top, 7)
                 }
             } else {
-                MicroLabel("Screen")
-                    .padding(.top, 26)
+                paneHeader
                 Text("Select a screen.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.muted)
@@ -224,6 +222,25 @@ struct InspectorView: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var paneHeader: some View {
+        HStack(spacing: 8) {
+            MicroLabel("Screen")
+            Spacer()
+            Button {
+                model.toggleRightSidebar()
+            } label: {
+                Image(systemName: "sidebar.right")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Theme.faint)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Hide right sidebar")
+        }
+        .padding(.top, 26)
     }
 
     private func edgeHint(_ side: ScreenEdge) -> String {

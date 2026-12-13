@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, PanelLeft, PanelRight, X } from "lucide-react";
 
 import { ActivityDialog } from "./components/ActivityDialog";
 import { CanvasPane } from "./components/Canvas";
@@ -201,14 +201,7 @@ export function App() {
         </div>
       )}
 
-      <TitleBar
-        leftCollapsed={leftCollapsed}
-        onPair={() => setPairingOpen(true)}
-        onToggleLeft={toggleLeft}
-        onToggleRight={toggleRight}
-        rightCollapsed={rightCollapsed}
-        status={status}
-      />
+      <TitleBar status={status} onPair={() => setPairingOpen(true)} />
 
       <div
         className={`app-body${leftCollapsed ? " app-body--left-collapsed" : ""}${
@@ -229,6 +222,7 @@ export function App() {
           onStartTarget={() => void act(api.startTarget)}
           onStopEdge={() => void act(api.stopEdge)}
           onStopTarget={() => void act(api.stopTarget)}
+          onCollapse={toggleLeft}
           plates={plates}
           selectedId={selectedId}
           status={status}
@@ -236,19 +230,43 @@ export function App() {
         <div className="body-divider" />
           </>
         )}
-        {screenOpen ? (
-          <ScreenStage frame={screenFrame} onClose={closeScreen} />
-        ) : (
-          <CanvasPane
-            onArrange={arrange}
-            onMove={move}
-            onPair={() => setPairingOpen(true)}
-            onSelect={setSelectedId}
-            plates={plates}
-            selectedId={selectedId}
-            status={status}
-          />
-        )}
+        <div className="canvas-area">
+          {screenOpen ? (
+            <ScreenStage frame={screenFrame} onClose={closeScreen} />
+          ) : (
+            <CanvasPane
+              onArrange={arrange}
+              onMove={move}
+              onPair={() => setPairingOpen(true)}
+              onSelect={setSelectedId}
+              plates={plates}
+              selectedId={selectedId}
+              status={status}
+            />
+          )}
+          {leftCollapsed && (
+            <button
+              className="pane-reopen pane-reopen--left"
+              onClick={toggleLeft}
+              title="Show left sidebar"
+              type="button"
+            >
+              <PanelLeft aria-hidden="true" size={12} strokeWidth={1.6} />
+              <span>Sidebar</span>
+            </button>
+          )}
+          {rightCollapsed && (
+            <button
+              className="pane-reopen pane-reopen--right"
+              onClick={toggleRight}
+              title="Show right sidebar"
+              type="button"
+            >
+              <PanelRight aria-hidden="true" size={12} strokeWidth={1.6} />
+              <span>Inspector</span>
+            </button>
+          )}
+        </div>
         {!rightCollapsed && (
           <>
         <div className="body-divider body-divider--inspector" />
@@ -269,6 +287,7 @@ export function App() {
             setSelectedId(null);
             void act(() => api.unpair(deviceId));
           }}
+          onCollapse={toggleRight}
           placement={placement}
           plates={plates}
           selected={selected}

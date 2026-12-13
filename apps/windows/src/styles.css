@@ -1761,3 +1761,75 @@ textarea {
 .app-body--left-collapsed.app-body--right-collapsed {
   grid-template-columns: minmax(0, 1fr);
 }
+
+.pane-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pane-heading .micro {
+  margin: 0;
+}
+
+.pane-collapse {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.pane-collapse:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.canvas-area {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.canvas-area > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pane-reopen {
+  position: absolute;
+  bottom: 14px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.pane-reopen:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
+.pane-reopen--left {
+  left: 14px;
+}
+
+.pane-reopen--right {
+  right: 14px;
+}

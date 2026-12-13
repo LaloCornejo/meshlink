@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Play, Square } from "lucide-react";
+import { PanelRight, Play, Square } from "lucide-react";
 
 import { groupId, platformLabel, scaleLabel } from "../lib/format";
 import { monitorPlateId } from "../lib/layout";
@@ -28,6 +28,7 @@ interface InspectorProps {
   onSendFile: (path: string) => void;
   onOpenScreen: () => void;
   onUnpair: (deviceId: string) => void;
+  onCollapse: () => void;
 }
 
 function facingEdge(plate: Plate, neighbor: Plate, bridge: Bridge): string {
@@ -54,6 +55,23 @@ function InfoRow({
   );
 }
 
+function PaneHeading({ onCollapse }: { onCollapse: () => void }) {
+  return (
+    <div className="pane-heading">
+      <p className="micro">Screen</p>
+      <button
+        aria-label="Hide right sidebar"
+        className="pane-collapse"
+        onClick={onCollapse}
+        title="Hide right sidebar"
+        type="button"
+      >
+        <PanelRight aria-hidden="true" size={12} strokeWidth={1.6} />
+      </button>
+    </div>
+  );
+}
+
 export function Inspector({
   status,
   plates,
@@ -70,6 +88,7 @@ export function Inspector({
   onSendFile,
   onOpenScreen,
   onUnpair,
+  onCollapse,
 }: InspectorProps) {
   const [confirmForget, setConfirmForget] = useState(false);
   const [filePath, setFilePath] = useState("");
@@ -81,7 +100,7 @@ export function Inspector({
   if (!selected) {
     return (
       <aside className="inspector">
-        <p className="micro">Screen</p>
+        <PaneHeading onCollapse={onCollapse} />
         <p className="inspector-empty">Select a screen.</p>
       </aside>
     );
@@ -99,7 +118,7 @@ export function Inspector({
 
   return (
     <aside className="inspector">
-      <p className="micro">Screen</p>
+      <PaneHeading onCollapse={onCollapse} />
       <h2 className="inspector-title">{selected.name}</h2>
       <p className="inspector-meta">
         <span>{platformLabel(selected.platform).toUpperCase()}</span>

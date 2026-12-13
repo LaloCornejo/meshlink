@@ -6,7 +6,21 @@ struct SidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 7) {
-                MicroLabel("This Mac")
+                HStack(spacing: 8) {
+                    MicroLabel("This Mac")
+                    Spacer()
+                    Button {
+                        model.toggleLeftSidebar()
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Theme.faint)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Hide left sidebar")
+                }
                 Text(model.localName)
                     .font(.display(20))
                     .foregroundStyle(Theme.text)

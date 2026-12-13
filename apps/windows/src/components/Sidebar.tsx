@@ -1,6 +1,7 @@
 import {
   Laptop,
   Monitor,
+  PanelLeft,
   Plus,
   Smartphone,
   Tablet,
@@ -21,6 +22,7 @@ interface SidebarProps {
   onStopTarget: () => void;
   onStartEdge: (side: EdgeSide) => void;
   onStopEdge: () => void;
+  onCollapse: () => void;
   onSetLaunchAtLogin: (enabled: boolean) => void;
 }
 
@@ -65,6 +67,7 @@ export function Sidebar({
   onStartEdge,
   onStopEdge,
   onSetLaunchAtLogin,
+  onCollapse,
 }: SidebarProps) {
   const monitors = plates.filter((plate) => plate.kind === "monitor");
   const mac = plates.find((plate) => plate.kind === "mac");
@@ -86,7 +89,18 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <section className="sidebar__local">
-        <p className="micro">This PC</p>
+        <div className="pane-heading">
+          <p className="micro">This PC</p>
+          <button
+            aria-label="Hide left sidebar"
+            className="pane-collapse"
+            onClick={onCollapse}
+            title="Hide left sidebar"
+            type="button"
+          >
+            <PanelLeft aria-hidden="true" size={12} strokeWidth={1.6} />
+          </button>
+        </div>
         <h1 className="local-name">{status.name}</h1>
         <div className="status-line">
           <span className={`state-dot ${dot}`} />
