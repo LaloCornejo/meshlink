@@ -407,9 +407,8 @@ fn pointer_smoother() -> &'static Arc<PointerSmoother> {
 }
 
 fn send_pointer(x: u16, y: u16) {
-    let flags = MOUSE_EVENT_FLAGS(
-        MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0,
-    );
+    let flags =
+        MOUSE_EVENT_FLAGS(MOUSEEVENTF_MOVE.0 | MOUSEEVENTF_ABSOLUTE.0 | MOUSEEVENTF_VIRTUALDESK.0);
     send_mouse(flags, i32::from(x), i32::from(y), 0);
 }
 

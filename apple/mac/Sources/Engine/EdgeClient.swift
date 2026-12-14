@@ -148,6 +148,8 @@ final class EdgeClient {
     private var pendingEnter: (UInt16, UInt16)?
     private var lastGrant = Date()
     private var secureInput = false
+    private var clipboardTask: Task<Void, Never>?
+    private var lastClipboardChange = 0
     private var controlTask: Task<Void, Never>?
     private var renewalTask: Task<Void, Never>?
     private var layoutTask: Task<Void, Never>?
@@ -197,6 +199,8 @@ final class EdgeClient {
         renewalTask = nil
         layoutTask?.cancel()
         layoutTask = nil
+        clipboardTask?.cancel()
+        clipboardTask = nil
         stopScreen()
         setOwning(false)
         awaitingLease = false
@@ -359,6 +363,7 @@ final class EdgeClient {
             }
             try? await sealed.send(try Wire.encode(OutDisplayListRequest()))
             installCapture()
+            startClipboardWatch()
             NSLog("meshlink edge capture started")
 
             retryCount = 0
@@ -505,7 +510,7 @@ final class EdgeClient {
                     } else if let text = String(data: payload, encoding: .utf8) {
                         pasteboard.setString(text, forType: .string)
                     }
-                    onClipboard?("Clipboard received.")
+                    lastClipboardChange = pasteboard.changeCount
                 case "error":
                     let error = try Wire.decode(InError.self, from: data)
                     edgeLog.error("target error \(error.code, privacy: .public)")
@@ -520,6 +525,29 @@ final class EdgeClient {
                     fail(error.localizedDescription)
                 }
                 return
+            }
+        }
+    }
+
+    private func startClipboardWatch() {
+        clipboardTask?.cancel()
+        lastClipboardChange = NSPasteboard.general.changeCount
+        clipboardTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, let self, let sealed = self.sealed else { return }
+                let pasteboard = NSPasteboard.general
+                let change = pasteboard.changeCount
+                guard change != self.lastClipboardChange else { continue }
+                self.lastClipboardChange = change
+                guard let payload = ClipboardPayload.read(pasteboard) else { continue }
+                let message = OutClipboardData(
+                    kind: payload.kind,
+                    data: payload.data.base64EncodedString()
+                )
+                if let encoded = try? Wire.encode(message) {
+                    try? await sealed.send(encoded)
+                }
             }
         }
     }
@@ -843,6 +871,8 @@ final class EdgeClient {
         mediaKey = nil
         udp?.stop()
         udp = nil
+        clipboardTask?.cancel()
+        clipboardTask = nil
         continuation?.finish()
         continuation = nil
         eventTask?.cancel()
@@ -856,11 +886,12 @@ final class EdgeClient {
         let permanent = message.localizedCaseInsensitiveContains("accessibility")
             || message.localizedCaseInsensitiveContains("not paired")
             || message.localizedCaseInsensitiveContains("identity")
-        if !stopped, !permanent, retryCount < 3 {
+        if !stopped, !permanent {
             retryCount += 1
+            let delay = min(UInt64(retryCount) + 1, 5)
             retryTask?.cancel()
             retryTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
                 guard !Task.isCancelled, let self, !self.stopped else { return }
                 self.start()
             }

@@ -179,6 +179,7 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
     let mut last_grant = Instant::now();
     let mut renewal = tokio::time::interval(Duration::from_millis(250));
     renewal.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let (mut clipboard_rx, clipboard) = crate::clipboard_sync::spawn();
 
     loop {
         tokio::select! {
@@ -321,9 +322,9 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
                         } else {
                             Content::Text(String::from_utf8(bytes)?)
                         };
-                        tokio::task::spawn_blocking(move || meshlink_clipboard::write(&content))
-                            .await??;
-                        println!("clipboard received");
+                        let kind = content.kind();
+                        clipboard.write_remote(content).await?;
+                        println!("clipboard received ({kind})");
                     }
                     Ok(ControlMessage::Error(error)) => {
                         eprintln!("target error: {} {}", error.code, error.message);
@@ -352,6 +353,18 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
                             .send(&ControlMessage::LeaseRequest(LeaseRequest { lease: lease_id }))
                             .await?;
                     }
+                }
+            }
+            content = clipboard_rx.recv() => {
+                if let Some(content) = content {
+                    let data = STANDARD.encode(content.bytes());
+                    control
+                        .send(&ControlMessage::ClipboardData(ClipboardData {
+                            kind: content.kind().to_owned(),
+                            data,
+                        }))
+                        .await?;
+                    println!("clipboard sent");
                 }
             }
             _ = tokio::signal::ctrl_c() => {

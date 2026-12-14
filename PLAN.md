@@ -336,7 +336,9 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
   edge case.
 - M5 complete on the Mac, the Windows GUI, and iOS: text and PNG clipboard
   both ways, files both ways with SHA-256 verification, resume from `.parts`,
-  Windows drag-and-drop, and GUI auto-retry.
+  Windows drag-and-drop, and GUI auto-retry. Clipboard sync is automatic on
+  copy while edge control is connected; the manual Send and Receive buttons
+  are gone.
 - M6a complete: MJPEG screen view on iOS, Mac, and Windows, full canvas, and
   adaptive quality at 24 fps. The Windows capture draws the cursor. `video_start` carries a display index, the Windows target
   captures that display, and the Mac viewer has a display picker. H.264 is

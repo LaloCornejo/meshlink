@@ -1,30 +1,15 @@
 import { useEffect, useState } from "react";
-import { PanelRight, Play, Square } from "lucide-react";
+import { PanelRight } from "lucide-react";
 
 import { groupId, platformLabel, scaleLabel } from "../lib/format";
 import { monitorPlateId } from "../lib/layout";
-import type {
-  Bridge,
-  EdgePlacement,
-  EdgeSide,
-  LayoutSettings,
-  Plate,
-  Status,
-} from "../types";
+import type { Bridge, Plate, Status } from "../types";
 
 interface InspectorProps {
   status: Status;
   plates: Plate[];
   bridges: Bridge[];
   selected: Plate | null;
-  layout: LayoutSettings;
-  placement: EdgePlacement;
-  effectiveSide: EdgeSide;
-  onSetEdgeOverride: (value: LayoutSettings["edgeOverride"]) => void;
-  onStartEdge: (side: EdgeSide) => void;
-  onStopEdge: () => void;
-  onSendClipboard: () => void;
-  onFetchClipboard: () => void;
   onSendFile: (path: string) => void;
   onOpenScreen: () => void;
   onUnpair: (deviceId: string) => void;
@@ -77,14 +62,6 @@ export function Inspector({
   plates,
   bridges,
   selected,
-  layout,
-  placement,
-  effectiveSide,
-  onSetEdgeOverride,
-  onStartEdge,
-  onStopEdge,
-  onSendClipboard,
-  onFetchClipboard,
   onSendFile,
   onOpenScreen,
   onUnpair,
@@ -198,25 +175,6 @@ export function Inspector({
         <>
           <div className="hairline inspector__hairline" />
           <p className="micro">Edge control</p>
-          <div className="segmented" role="group" aria-label="Edge side">
-            {(["auto", "left", "right", "top", "bottom"] as const).map((value) => (
-              <button
-                aria-pressed={layout.edgeOverride === value}
-                className={
-                  layout.edgeOverride === value ? "segmented__item is-on" : "segmented__item"
-                }
-                disabled={status.edgeRunning}
-                key={value}
-                onClick={() => onSetEdgeOverride(value)}
-                type="button"
-              >
-                {value === "auto"
-                  ? "Auto"
-                  : value.charAt(0).toUpperCase() + value.slice(1)}
-              </button>
-            ))}
-          </div>
-
           <div className="edge-state">
             <span
               className={`state-dot ${status.edgeRunning ? "state-dot--live" : "state-dot--idle"}`}
@@ -224,71 +182,9 @@ export function Inspector({
             <span>
               {status.edgeRunning
                 ? `Edge live on the ${status.edgeSide} edge`
-                : "Edge control stopped"}
+                : "Waiting for the Mac…"}
             </span>
           </div>
-
-          {status.edgeRunning ? (
-            <button className="secondary-button" onClick={onStopEdge} type="button">
-              <Square aria-hidden="true" size={10} strokeWidth={2} />
-              Stop edge control
-            </button>
-          ) : (
-            <button
-              className="primary-button"
-              disabled={!status.enginePresent}
-              onClick={() => onStartEdge(effectiveSide)}
-              type="button"
-            >
-              <Play aria-hidden="true" size={10} strokeWidth={2} />
-              Start on the {placement.between ? "inner" : effectiveSide} edge
-            </button>
-          )}
-
-          <p className="inspector-note">
-            {placement.between
-              ? "This screen sits between the PC displays. Start on the inner edge; the PC cursor will enter the Mac at the monitor boundary."
-              : effectiveSide === "left"
-                ? "Move left off the PC to reach the Mac. Move right to return."
-                : effectiveSide === "right"
-                  ? "Move right off the PC to reach the Mac. Move left to return."
-                  : effectiveSide === "top"
-                    ? "Move up off the PC to reach the Mac. Move down to return."
-                    : "Move down off the PC to reach the Mac. Move up to return."}
-          </p>
-          {layout.edgeOverride !== "auto" && (
-            <p className="inspector-faint">Manual side. Auto uses the Mac position.</p>
-          )}
-          {status.edgeRunning && status.edgeSide !== effectiveSide && (
-            <p className="inspector-faint">
-              Restart edge control to use the {effectiveSide} side.
-            </p>
-          )}
-
-          <div className="hairline inspector__hairline" />
-          <p className="micro">Clipboard</p>
-          <div className="inspector-actions">
-            <button
-              className="secondary-button"
-              disabled={!status.edgeRunning}
-              onClick={onSendClipboard}
-              type="button"
-            >
-              Send
-            </button>
-            <button
-              className="secondary-button"
-              disabled={!status.edgeRunning}
-              onClick={onFetchClipboard}
-              type="button"
-            >
-              Receive
-            </button>
-          </div>
-          <p className="inspector-note">
-            Send puts the PC clipboard on the Mac. Receive copies the Mac clipboard here.
-          </p>
-
           <div className="hairline inspector__hairline" />
           <p className="micro">Files</p>
           <input

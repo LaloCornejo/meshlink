@@ -33,15 +33,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         if let model {
-            let edgeTitle: String
-            switch model.edgeState {
-            case .live: edgeTitle = "Stop edge control"
-            case .connecting: edgeTitle = "Connecting edge…"
-            case .failed: edgeTitle = "Retry edge control"
-            case .idle: edgeTitle = "Start edge control"
-            }
+            let edgeTitle = model.edgeState == .idle
+                ? "Start edge control"
+                : "Stop edge control"
             let edge = item(edgeTitle, #selector(toggleEdge))
-            edge.isEnabled = model.edgeState != .connecting
+            edge.isEnabled = true
             menu.addItem(edge)
 
             if model.edgeState == .live {

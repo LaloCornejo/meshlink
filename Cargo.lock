@@ -1691,6 +1691,7 @@ dependencies = [
  "hex",
  "image",
  "sha2",
+ "windows 0.101.0",
 ]
 
 [[package]]

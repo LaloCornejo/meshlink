@@ -8,20 +8,16 @@ import {
 } from "lucide-react";
 
 import { groupId, shortId } from "../lib/format";
-import type { EdgeSide, PeerView, Platform, Plate, Status } from "../types";
+import type { PeerView, Platform, Plate, Status } from "../types";
 
 interface SidebarProps {
   status: Status;
   plates: Plate[];
-  effectiveSide: EdgeSide;
-  between: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPair: () => void;
   onStartTarget: () => void;
   onStopTarget: () => void;
-  onStartEdge: (side: EdgeSide) => void;
-  onStopEdge: () => void;
   onCollapse: () => void;
   onSetLaunchAtLogin: (enabled: boolean) => void;
 }
@@ -57,15 +53,11 @@ function PeerRow({ peer }: { peer: PeerView }) {
 export function Sidebar({
   status,
   plates,
-  effectiveSide,
-  between,
   selectedId,
   onSelect,
   onPair,
   onStartTarget,
   onStopTarget,
-  onStartEdge,
-  onStopEdge,
   onSetLaunchAtLogin,
   onCollapse,
 }: SidebarProps) {
@@ -192,20 +184,12 @@ export function Sidebar({
       {status.mac?.kind === "target" && (
         <section className="sidebar__edge">
           <p className="micro sidebar__micro">Edge control</p>
-          {status.edgeRunning ? (
-            <button className="text-button" onClick={onStopEdge} type="button">
-              Stop edge control
-            </button>
-          ) : (
-            <button
-              className="text-button"
-              disabled={!status.enginePresent}
-              onClick={() => onStartEdge(effectiveSide)}
-              type="button"
-            >
-              Start on the {between ? "inner" : effectiveSide} edge
-            </button>
-          )}
+          <p className="sidebar__edge-status">
+            <span
+              className={`state-dot ${status.edgeRunning ? "state-dot--live" : "state-dot--idle"}`}
+            />
+            <span>{status.edgeRunning ? "Edge live" : "Waiting for Mac…"}</span>
+          </p>
         </section>
       )}
 

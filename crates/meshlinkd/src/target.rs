@@ -444,12 +444,14 @@ where
             >,
         > + Unpin,
 {
+    let (mut clipboard_rx, clipboard) = crate::clipboard_sync::spawn();
     let mut control = SealedControl::new(sink, source, session, Role::Target);
     let mut events = 0_u64;
     let mut transfers: HashMap<u64, Transfer> = HashMap::new();
     let mut video_stop: Option<Arc<AtomicBool>> = None;
     loop {
-        let message = control.recv().await;
+        tokio::select! {
+            message = control.recv() => {
         let owned = lease.lock().expect("lease").is_owner(&peer.device_id);
         match message {
             Ok(ControlMessage::Ping(ping)) => {
@@ -601,9 +603,7 @@ where
                     meshlink_clipboard::Content::Text(String::from_utf8(bytes)?)
                 };
                 let kind = content.kind();
-                match tokio::task::spawn_blocking(move || meshlink_clipboard::write(&content))
-                    .await?
-                {
+                match clipboard.write_remote(content).await {
                     Ok(()) => println!("clipboard updated from {} ({kind})", peer.name),
                     Err(error) => println!("clipboard write failed: {error:#}"),
                 }
@@ -737,6 +737,18 @@ where
                 return Ok(());
             }
         }
+            }
+            content = clipboard_rx.recv() => {
+                if let Some(content) = content {
+                    control
+                        .send(&ControlMessage::ClipboardData(ClipboardData {
+                            kind: content.kind().to_owned(),
+                            data: STANDARD.encode(content.bytes()),
+                        }))
+                        .await?;
+                }
+            }
+        }
     }
 }
 
@@ -836,11 +848,10 @@ async fn video_loop(
         let started = Instant::now();
         let address = *last_source.lock().expect("last source");
         if let Some(address) = address {
-            let frame =
-                tokio::task::spawn_blocking(move || {
-                    meshlink_capture::capture_jpeg(display, quality)
-                })
-                .await;
+            let frame = tokio::task::spawn_blocking(move || {
+                meshlink_capture::capture_jpeg(display, quality)
+            })
+            .await;
             match frame {
                 Ok(Ok((_width, _height, jpeg))) => {
                     let timestamp = now_ms_u32();

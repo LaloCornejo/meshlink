@@ -23,8 +23,18 @@ final class InputInjector: @unchecked Sendable {
         let point = point(display: UInt32(display), x: x, y: y)
         lock.lock()
         lastPoint = point
+        let (type, button): (CGEventType, CGMouseButton)
+        if pressedButtons.contains(0) {
+            (type, button) = (.leftMouseDragged, .left)
+        } else if pressedButtons.contains(1) {
+            (type, button) = (.rightMouseDragged, .right)
+        } else if pressedButtons.contains(2) {
+            (type, button) = (.otherMouseDragged, .center)
+        } else {
+            (type, button) = (.mouseMoved, .left)
+        }
         lock.unlock()
-        postMouse(type: .mouseMoved, point: point, button: .left)
+        postMouse(type: type, point: point, button: button)
     }
 
     func button(button: UInt8, down: Bool, display: UInt32, x: UInt16, y: UInt16) {
@@ -173,6 +183,10 @@ final class InputInjector: @unchecked Sendable {
             break
         }
 
+        // Controllers that do not report a modifier mask send zero. In that
+        // case the individual modifier key events above are the source of
+        // truth; applying zero would clear Shift or Command on the next key.
+        guard reported != 0 else { return }
         if reported & 1 != 0 { flags.insert(.maskShift) } else { flags.remove(.maskShift) }
         if reported & 2 != 0 { flags.insert(.maskControl) } else { flags.remove(.maskControl) }
         if reported & 4 != 0 { flags.insert(.maskAlternate) } else { flags.remove(.maskAlternate) }

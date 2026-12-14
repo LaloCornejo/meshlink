@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { AlertTriangle, PanelLeft, PanelRight, X } from "lucide-react";
@@ -20,14 +20,7 @@ import type { EdgeSide } from "./types";
 
 export function App() {
   const { status, error, refresh } = useStatus();
-  const {
-    layout,
-    loaded,
-    move,
-    arrange,
-    setEdgeOverride,
-    setResolvedSide,
-  } = useLayout(status);
+  const { layout, loaded, move, arrange, setResolvedSide } = useLayout(status);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pairingOpen, setPairingOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -82,6 +75,23 @@ export function App() {
       setResolvedSide(effectiveSide);
     }
   }, [effectiveSide, layout, setResolvedSide, status?.edgeRunning]);
+
+  const autoEdge = useRef(false);
+
+  useEffect(() => {
+    if (autoEdge.current) return;
+    if (!status || !layout || !loaded) return;
+    if (!status.enginePresent || status.mac?.kind !== "target") return;
+    if (plates.length === 0) return;
+    if (status.edgeRunning) {
+      autoEdge.current = true;
+      return;
+    }
+    autoEdge.current = true;
+    void api.startEdge(effectiveSide, placement.boundaryX).catch(() => {
+      autoEdge.current = false;
+    });
+  }, [effectiveSide, layout, loaded, placement.boundaryX, plates.length, status]);
 
   useEffect(() => {
     if (error) setNotice(error);
@@ -211,16 +221,10 @@ export function App() {
         {!leftCollapsed && (
           <>
         <Sidebar
-          between={placement.between}
-          effectiveSide={effectiveSide}
           onPair={() => setPairingOpen(true)}
           onSelect={setSelectedId}
           onSetLaunchAtLogin={setLaunchAtLogin}
-          onStartEdge={(side) =>
-            void act(() => api.startEdge(side, placement.boundaryX))
-          }
           onStartTarget={() => void act(api.startTarget)}
-          onStopEdge={() => void act(api.stopEdge)}
           onStopTarget={() => void act(api.stopTarget)}
           onCollapse={toggleLeft}
           plates={plates}
@@ -273,22 +277,12 @@ export function App() {
         <Inspector
           onOpenScreen={openScreen}
           bridges={bridges}
-          effectiveSide={effectiveSide}
-          layout={layout}
-          onSetEdgeOverride={setEdgeOverride}
-          onStartEdge={(side) =>
-            void act(() => api.startEdge(side, placement.boundaryX))
-          }
-          onStopEdge={() => void act(api.stopEdge)}
-          onSendClipboard={() => void act(api.sendClipboard)}
-          onFetchClipboard={() => void act(api.fetchClipboard)}
           onSendFile={(path) => void act(() => api.sendFile(path))}
           onUnpair={(deviceId) => {
             setSelectedId(null);
             void act(() => api.unpair(deviceId));
           }}
           onCollapse={toggleRight}
-          placement={placement}
           plates={plates}
           selected={selected}
           status={status}

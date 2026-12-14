@@ -435,8 +435,17 @@ textarea {
 }
 
 .sidebar__edge {
-  display: none;
   margin-top: 22px;
+}
+
+.sidebar__edge-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .sidebar__edge .text-button {

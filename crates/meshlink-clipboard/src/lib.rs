@@ -120,6 +120,22 @@ mod platform {
 
 pub use platform::{read, write};
 
+/// Cheap change marker for polling. Windows exposes a sequence number; other
+/// platforms fall back to polling the payload.
+#[cfg(windows)]
+#[must_use]
+#[allow(unsafe_code)]
+pub fn change_count() -> Option<u32> {
+    Some(unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() })
+}
+
+/// Cheap change marker for polling. Not available on this platform.
+#[cfg(not(windows))]
+#[must_use]
+pub const fn change_count() -> Option<u32> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

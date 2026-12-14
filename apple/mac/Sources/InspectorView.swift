@@ -43,27 +43,6 @@ struct InspectorView: View {
                     Hairline()
                         .padding(.vertical, 20)
 
-                    MicroLabel("Clipboard")
-                    HStack(spacing: 8) {
-                        edgeButton("Send", filled: false) {
-                            model.sendClipboard()
-                        }
-                        edgeButton("Receive", filled: false) {
-                            model.fetchClipboard()
-                        }
-                    }
-                    .padding(.top, 9)
-                    if let notice = model.clipboardNotice {
-                        Text(notice)
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 5)
-                    }
-
-                    Hairline()
-                        .padding(.vertical, 20)
-
                     MicroLabel("Files")
                     edgeButton("Send file", filled: false) {
                         model.sendFile()
@@ -176,18 +155,10 @@ struct InspectorView: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Theme.text)
                     }
-                    edgeButton("Stop edge control", filled: false) {
-                        model.stopEdge()
-                    }
                     if let notice = model.edgeNotice {
                         Text(notice)
                             .font(.system(size: 10))
                             .foregroundStyle(Theme.coral)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text(edgeHint(side))
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.faint)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 case .failed:
@@ -197,25 +168,12 @@ struct InspectorView: View {
                             .foregroundStyle(Theme.coral)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    edgeButton("Try again", filled: true) {
-                        model.startEdge(for: plate)
-                    }
                 case .idle:
-                    edgeButton("Start edge control", filled: true) {
-                        model.startEdge(for: plate)
-                    }
-                }
-            } else {
-                edgeButton("Start edge control", filled: true) {
-                    model.startEdge(for: plate)
+                    Text("Waiting to connect…")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.faint)
                 }
             }
-
-            Text(edgeHint(side))
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
         } else {
             Text("Dock this screen flush against the Mac to form a bridge.")
                 .font(.system(size: 11))
@@ -241,15 +199,6 @@ struct InspectorView: View {
             .help("Hide right sidebar")
         }
         .padding(.top, 26)
-    }
-
-    private func edgeHint(_ side: ScreenEdge) -> String {
-        switch side {
-        case .right: "Move right into the PC. Move left to return."
-        case .left: "Move left into the PC. Move right to return."
-        case .top: "Move up into the PC. Move down to return."
-        case .bottom: "Move down into the PC. Move up to return."
-        }
     }
 
     private func edgeButton(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {

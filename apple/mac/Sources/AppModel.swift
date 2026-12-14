@@ -350,7 +350,7 @@ final class AppModel: ObservableObject {
             return
         }
 
-        stopEdge()
+        stopEdgeClient()
         edgeNotice = nil
         let displayIndex = UInt8(clamping: Int(plate.displayID ?? 0))
         screenDisplay = displayIndex
@@ -412,10 +412,12 @@ final class AppModel: ObservableObject {
             stopEdge()
             return
         }
+        let candidates = plates.filter {
+            target(for: $0) != nil && edgeSide(for: $0) != nil
+        }
         guard
-            let plate = plates.first(where: {
-                target(for: $0) != nil && edgeSide(for: $0) != nil
-            })
+            let plate = candidates.first(where: { $0.id == selectedID })
+                ?? candidates.first
         else {
             return
         }
@@ -489,6 +491,10 @@ final class AppModel: ObservableObject {
 
     func stopEdge() {
         edgeSuppressed = true
+        stopEdgeClient()
+    }
+
+    private func stopEdgeClient() {
         closeScreen()
         edgeClient?.stop()
         edgeClient = nil
@@ -503,16 +509,7 @@ final class AppModel: ObservableObject {
         if active {
             remotePaused = true
             edgeNotice = "The paired computer has the pointer. Press Control-Option-H to reclaim it."
-            closeScreen()
-            if edgeClient != nil {
-                edgeClient?.stop()
-                edgeClient = nil
-                if let edgePlateID {
-                    setPlateOnline(edgePlateID, false)
-                }
-                edgePlateID = nil
-                edgeState = .idle
-            }
+            stopEdgeClient()
         } else {
             remotePaused = false
             if edgeNotice?.hasPrefix("The paired computer has the pointer") == true {
@@ -528,10 +525,12 @@ final class AppModel: ObservableObject {
 
     private func autoStartEdgeIfNeeded() {
         guard !edgeSuppressed, !remotePaused, edgeClient == nil, accessibility else { return }
+        let candidates = plates.filter {
+            target(for: $0) != nil && edgeSide(for: $0) != nil
+        }
         guard
-            let plate = plates.first(where: {
-                target(for: $0) != nil && edgeSide(for: $0) != nil
-            })
+            let plate = candidates.first(where: { $0.id == selectedID })
+                ?? candidates.first
         else {
             return
         }

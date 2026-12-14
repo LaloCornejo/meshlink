@@ -135,7 +135,10 @@ final class TargetSession: @unchecked Sendable {
             onAuthenticated?(peer, keys.inputClientToServer)
             notified = true
             targetLog.info("authenticated \(peer.name, privacy: .public)")
-            try await loop(channel)
+            let watcher = await MainActor.run { ClipboardWatcher(channel: channel) }
+            await watcher.start()
+            defer { Task { @MainActor in watcher.stop() } }
+            try await loop(channel, watcher: watcher)
         } catch {
             targetLog.info("session ended: \(error.localizedDescription, privacy: .public)")
         }
@@ -259,7 +262,10 @@ final class TargetSession: @unchecked Sendable {
         }
     }
 
-    private func loop(_ channel: ServerSealedChannel) async throws {
+    private func loop(
+        _ channel: ServerSealedChannel,
+        watcher: ClipboardWatcher
+    ) async throws {
         while true {
             let data = try await channel.receive()
             guard let tag = Wire.tag(in: data) else {
@@ -373,7 +379,7 @@ final class TargetSession: @unchecked Sendable {
                 try await sendClipboard(request, channel)
             case "clipboard_data":
                 let clipboard = try Wire.decode(InClipboardData.self, from: data)
-                try await setClipboard(clipboard)
+                try await setClipboard(clipboard, watcher: watcher)
             case "file_offer":
                 let offer = try Wire.decode(InFileOffer.self, from: data)
                 try await acceptFile(offer, channel)
@@ -429,7 +435,10 @@ final class TargetSession: @unchecked Sendable {
         )
     }
 
-    private func setClipboard(_ clipboard: InClipboardData) async throws {
+    private func setClipboard(
+        _ clipboard: InClipboardData,
+        watcher: ClipboardWatcher
+    ) async throws {
         guard let data = Data(base64Encoded: clipboard.data) else { return }
         await MainActor.run {
             let pasteboard = NSPasteboard.general
@@ -444,6 +453,7 @@ final class TargetSession: @unchecked Sendable {
             default:
                 break
             }
+            watcher.suppress()
         }
     }
 

@@ -3,6 +3,7 @@
 //! M0 only speaks the echo protocol so transport work can be tested before
 //! pairing and injection exist.
 
+mod clipboard_sync;
 mod edge;
 mod pair_client;
 mod pairing;
