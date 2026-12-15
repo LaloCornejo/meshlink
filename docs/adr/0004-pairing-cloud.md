@@ -1,6 +1,6 @@
 # 0004. Particle cloud as the pairing carrier
 
-Status: accepted; implementation revised 2026-12-15
+Status: accepted
 Date: 2026-12-09
 
 ## Context
@@ -11,39 +11,19 @@ A QR code alone would be functional but forgettable.
 
 ## Decision
 
-The particle cloud carries the full `meshlink://pair` link. The renderer shows
-one uniform 3D particle sphere with no QR tile or border. Particles inside a
-centered square carry eight 15 by 15 frames by color: warm white is 1 and pale
-blue is 0. Particles outside the square use a neutral warm and cool mix, so
-the sphere looks luminous and has no visible code boundary.
+The particle cloud carries the pairing payload. A 15 by 15 dot ring renders
+inside the cloud at 12 fps and encodes 20 bytes: fingerprint, nonce, version,
+flags, CRC. The iPhone camera decodes it. The same bytes are available as a QR
+code and as a six-digit SAS.
 
-Each frame is a 15 by 15 grid. Three corners hold solid 3 by 3 registration
-markers. The top row of the fourth corner carries the 3-bit frame index, and
-its other six cells stay dark. The remaining 189 cells carry a 23-byte
-Reed-Solomon block (13 data bytes plus 10 parity bytes, correcting five byte
-errors) and five zero bits. Each data block is one frame index byte plus 12
-stream bytes. The stream is `[length][UTF-8 link][CRC-32]`, padded with zeros.
-Eight frames carry up to 96 stream bytes, or a 91-byte link.
-
-The Mac and Windows targets show the cloud at 12 code frames per second. The
-iPhone and iPad camera samples a centered square crop and classifies cells by
-warm-versus-cool brightness. The decoder accepts all four rotations and
-mirroring, accumulates valid frames, checks CRC-32, and returns the link.
-
-The cloud is the primary path. QR (`Use QR`), `Copy link`, and the six-digit
-SAS stay one tap away.
+The cloud is always the primary path. QR and SAS are always one tap away.
 
 ## Consequences
 
-- Pairing is one gesture, with no typing, and carries the host, ports, and
-  token in one carrier.
-- The decoder is the riskiest component in the product. It gets a permanent QR
-  fallback and a synthetic capture test.
-- Rendering is duplicated in SwiftUI Canvas (360 points, 6,800 particles) and
-  HTML canvas 2D (320 points, 6,000 particles). Cell classification and frame
-  encoding are duplicated in Swift and TypeScript and pinned by a cross-check.
-- Color contrast is subtle by design, so capture must compare red-to-blue
-  balance instead of thresholding brightness alone.
+- Pairing is one gesture, with no typing.
+- The decoder is the riskiest component in the product. It gets its own
+  milestone exit criteria and a permanent fallback.
+- Rendering is duplicated: Metal on iOS, WebGL on desktop.
 - The visual code must survive motion blur, reflections, and OLED flicker.
   The design constraints are in `docs/pairing.md`.
 

@@ -290,8 +290,6 @@ final class AppModel: ObservableObject {
 
     func presentPairing() {
         guard let identity else { return }
-        if showPairing, pairing != nil { return }
-        pairing?.stop()
         pairedPeers = visiblePeers()
         let session = PairingSession(identity: identity)
         session.onPaired = { [weak self] in

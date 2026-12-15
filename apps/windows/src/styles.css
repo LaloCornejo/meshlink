@@ -1842,17 +1842,3 @@ textarea {
 .pane-reopen--right {
   right: 14px;
 }
-
-.pairing-cloud {
-  display: block;
-  align-self: center;
-  width: 320px;
-  height: 320px;
-}
-
-.pairing-cloud__toggle {
-  align-self: center;
-  margin-top: -6px;
-  color: var(--ion);
-  font-size: 10.5px;
-}

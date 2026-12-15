@@ -1,16 +1,15 @@
 # Pairing design
 
-Status: implemented. The Mac and Windows targets render the cloud. The
-iPhone and iPad camera scans it.
+Status: draft. Implementation starts in M1.
 
 ## 1. Goal
 
 Pair two devices with one gesture, with no account, no cloud, and no typing.
-The ceremony should look like the Apple Watch cloud: one luminous sphere of
-points with no visible code tile.
+The ceremony should look like the Apple Watch cloud: a volume of points that
+breathes, converges, and resolves into a shape.
 
-The cloud is not decoration. It carries the full `meshlink://pair` link, so
-the camera reads the host, ports, and pairing token in one gesture.
+The cloud is not decoration. It carries the target's identity fingerprint, so
+the camera does the authentication that a PIN would otherwise do.
 
 ## 2. Threat model
 
@@ -43,92 +42,79 @@ SHA-256("meshlink/fingerprint/v1" || ed25519_public)[0..8]
 meshlink://pair?v=1&h=HOST&p=PAIRING_PORT&tp=TARGET_PORT&d=BASE64URL
 ```
 
-`p` is the short-lived pairing listener. `tp` is the long-lived target port
-the controller stores for reconnects. `d` carries the version, fingerprint,
-nonce, and flags.
+`p` is the short-lived pairing listener. `tp` is the long-lived target port the
+controller stores for reconnects.
 
-The Mac pairing sheet shows "Copy link" so a controller can paste the link
-without a camera. The iOS scanner also accepts a pasted link.
+## 5. Visual code payload
 
-## 5. Visual frames
+20 bytes:
 
-Eight frames form one cycle. Each frame is a 15 by 15 grid of 225 cells.
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | Target fingerprint |
+| 8 | 6 | Pairing nonce |
+| 14 | 1 | Version, 1 |
+| 15 | 1 | Flags: bit 0 target is a desktop, bit 1 target can inject input |
+| 16 | 4 | CRC-32 of bytes 0..16 |
 
-- Three corners hold solid 3 by 3 registration markers in warm white.
-- The top row of the fourth corner carries the 3-bit frame index. Its other
-  six cells stay dark.
-- The remaining 189 cells carry a 23-byte Reed-Solomon block and five zero
-  bits.
-- The Reed-Solomon block is 13 data bytes plus 10 parity bytes over GF(256)
-  with primitive polynomial `0x11D` and roots `α^0` through `α^9`. It corrects
-  up to five byte errors.
-- The 13 data bytes are one frame index byte plus 12 link-stream bytes.
-- The link stream is `[length][UTF-8 link][CRC-32]`, padded with zeros.
-- Eight frames carry up to 96 stream bytes, or a 91-byte link.
-
-Code bits are data bit 0 first, row-major, skipping the corner cells. The
-decoder tries all four rotations and horizontal mirroring.
-
-The Swift encoder in `apple/Sources/MeshlinkKit/VisualCode.swift` and the
-TypeScript encoder in `apps/windows/src/lib/visualCode.ts` must produce the
-same bytes. A cross-check test pins them together.
+The same 20 bytes go into the QR fallback. One payload, two carriers.
 
 ## 6. Cloud rendering
 
-- The Mac draws 6,800 particles on a 360 by 360 point SwiftUI Canvas. Windows
-  draws 6,000 particles on a 320 by 320 canvas.
-- Particle positions fill a sphere of radius 0.94, projected to the canvas
-  center. Each particle rotates at its own speed for a roiling flow.
-- The cloud uses one particle population. There is no separate ring, tile, or
-  border.
-- A particle inside the centered square `±0.54` of half canvas takes the color
-  of its grid cell: warm white `(255, 249, 240)` for 1, pale blue
-  `(184, 209, 255)` for 0.
-- A particle outside the square takes warm white when its fixed tint is below
-  0.47, otherwise pale blue. The mix keeps the sphere uniform.
-- Particle radius scales with depth from 0.35 to 0.80 of half canvas units
-  times `0.75 + 0.50 * depth`. Alpha is `0.58 + 0.36 * depth`.
-- Code frames advance at 12 fps. The ambience runs at 30 fps. A soft teal and
-  violet core glow sits behind the sphere.
-- The confirming phase speeds the animation up by 25 percent.
+- 30,000 points in a curl-noise flow field.
+- Idle: slow drift inside a sphere of radius 1.
+- Pairing: points converge into a torus and the code ring becomes visible.
+- Success: points collapse into a checkmark, then disperse.
+- Failure: points scatter outward and reform.
+- 60 fps target on iPhone and iPad, 30 fps floor.
+- Reduce Motion replaces the flow with a static cloud and a fade.
+
+The code ring is a 15 by 15 dot grid:
+
+- 3 by 3 registration markers in three corners. The fourth corner carries the
+  frame index.
+- 160 payload bits, plus 64 parity bits, spread over the remaining cells.
+- Each frame lasts 1/12 second. Eight frames form a cycle.
+- Dot luminance alternates between 30 percent and 100 percent so the camera can
+  threshold the pattern without clipping.
+- The ring rotates slowly, no more than 4 degrees per frame, so a rolling
+  shutter does not shear the grid.
+
+The renderer draws the ring above the cloud with a small depth offset. It must
+stay legible at 40 cm to 80 cm.
 
 ## 7. Scan pipeline (iOS)
 
-1. `AVCaptureSession` runs at 1920 by 1080 with a `AVCaptureVideoDataOutput` at
-   16 fps. `AVCaptureMetadataOutput` handles QR in parallel.
-2. The scanner crops the center 60 percent square of the camera buffer and
-   renders it to a 360 by 360 RGBA image.
-3. `VisualCodeCapture` finds the bright particle bounds and the brightness
-   centroid of the sphere.
-4. It tries a list of square sizes around the cloud bounds and small center
-   offsets.
-5. For each 15 by 15 cell it sums signed weights of bright pixels. Warm pixels
-   add `luma - 45`; cool pixels subtract it. A threshold splits the cells into
-   bits.
-6. `VisualCodeDecoder` checks each orientation with Reed-Solomon correction
-   and collects frame payloads.
-7. Once frame 0 fixes the link length and all needed frames are present, the
-   decoder verifies CRC-32 and the `meshlink://pair` prefix.
-8. The scanner stops the camera and continues the pairing handshake.
+1. `AVCaptureSession` at 1920 by 1080, 60 fps, `AVCaptureVideoDataOutput`.
+2. `VNDetectRectanglesRequest` finds the screen rectangle.
+3. Perspective-correct the rectangle with Core Image.
+4. Sample the 15 by 15 grid. Threshold per frame using the registration
+   markers.
+5. Accumulate frames until the CRC matches and the nonce is fresh.
+6. Verify the fingerprint against the identity received on the control channel.
+7. Stop the camera and continue the handshake.
+
+Budget: decode within 1.5 seconds at 40 cm to 80 cm under 300 lux. If the
+decoder sees no valid frame for 8 seconds, show the QR fallback.
 
 ## 8. Fallbacks
 
 | Fallback | When | UX |
 |---|---|---|
-| QR code | Cloud decode fails, or the user taps "Use QR" | Full link in a QR tile, `AVCaptureMetadataOutput` |
-| Copy link | Camera unavailable, or the user prefers paste | "Copy link" on the Mac sheet; paste on the controller |
+| QR code | Cloud decode fails, or the user taps "Use QR" | Same 20 bytes, `AVCaptureMetadataOutput` |
 | Six-digit SAS | Camera unavailable, or macOS has no camera | Both sides show the same digits, user confirms |
 | Manual endpoint | Bonjour blocked | Enter host and port, then SAS |
 
 The SAS is derived from the shared secret and the handshake transcript. It
-proves both sides reached the same key.
+proves both sides reached the same key. It is not a replacement for the visual
+fingerprint check, but it is a valid fallback when the camera is unusable.
 
 ## 9. State machine
 
 ```
 idle
   -> advertising          (target enters pairing mode, shows cloud)
-  -> scanned              (controller decoded the pairing link)
+  -> scanned              (controller decoded 20 bytes)
   -> connected            (WebSocket hello)
   -> proof_sent           (controller signature)
   -> sas_pending          (both show six digits)
@@ -149,16 +135,15 @@ Timeouts:
 
 | Failure | Detection | Recovery |
 |---|---|---|
-| Motion blur | Reed-Solomon or CRC fails | Hold still, move closer |
-| Reflections or glare | Bright bounds drift or cells wash out | Adjust angle, use QR |
-| OLED flicker | Frame index repeats | Capture at 16 fps across multiple cycles |
-| Camera off-center | Centroid or bounds wrong | Center the cloud in the camera preview |
-| Wrong device scanned | Link or handshake mismatch | Abort, show the device names |
+| Motion blur | CRC never matches | Shorter exposure, ask the user to hold still |
+| Screen reflections | Rectangle detect fails | QR fallback |
+| OLED flicker | Frame index repeats | Capture at 60 fps, average two frames |
+| Wrong device scanned | Fingerprint mismatch | Abort, show the device names |
 | Replay of an old code | Nonce already used | Reject, regenerate |
-| Camera permission denied | `AVCaptureDevice.authorizationStatus` | Paste the link or use the SAS path |
+| Camera permission denied | `AVCaptureDevice.authorizationStatus` | SAS path |
 
 ## 11. Why not a plain animation plus a PIN
 
 A PIN is short and typed. It invites brute force and shoulder surfing. A
-link carried by the visual code binds the ceremony to the device the user is
-actually looking at. The cloud makes that binding pleasant.
+fingerprint carried by the visual code binds the ceremony to the device the
+user is actually looking at. The cloud makes that binding pleasant.

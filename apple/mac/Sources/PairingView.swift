@@ -1,10 +1,8 @@
-import MeshlinkKit
 import SwiftUI
 
 struct PairingView: View {
     @ObservedObject var session: PairingSession
     var onClose: () -> Void
-    @State private var showQR = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -24,7 +22,7 @@ struct PairingView: View {
                 .buttonStyle(.plain)
             }
 
-            Text("Scan the pairing cloud from the meshlink app on the iPhone or iPad.")
+            Text("Scan this code from the meshlink app on the iPhone or iPad.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 7)
@@ -38,7 +36,7 @@ struct PairingView: View {
             status
         }
         .padding(26)
-        .frame(width: 470, height: 680)
+        .frame(width: 430, height: 560)
         .background(Theme.panel)
         .preferredColorScheme(.dark)
     }
@@ -84,26 +82,8 @@ struct PairingView: View {
             .padding(.vertical, 30)
 
         case .waiting, .confirming:
-            VStack(spacing: 14) {
-                codeCarrier
-
-                HStack(spacing: 18) {
-                    if cloudAvailable {
-                        Button(showQR ? "Use cloud" : "Use QR") {
-                            showQR.toggle()
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Theme.ion)
-                    }
-                    Button("Copy link") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(session.link, forType: .string)
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Theme.muted)
-                }
+            VStack(spacing: 20) {
+                qrTile
 
                 if let selected = session.selected {
                     Menu {
@@ -153,24 +133,6 @@ struct PairingView: View {
                         .foregroundStyle(Theme.faint)
                 }
             }
-        }
-    }
-
-    private var cloudAvailable: Bool {
-        VisualCode.frames(for: session.link) != nil
-    }
-
-    private var cloudMode: PairingCloudView.Mode {
-        if case .confirming = session.phase { return .confirming }
-        return .waiting
-    }
-
-    @ViewBuilder
-    private var codeCarrier: some View {
-        if cloudAvailable, !showQR {
-            PairingCloudView(link: session.link, mode: cloudMode)
-        } else {
-            qrTile
         }
     }
 

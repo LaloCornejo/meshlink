@@ -194,22 +194,22 @@ k_media_s2c
 ### 4.9 Pairing ceremony
 
 1. The target shows the particle cloud. The controller opens the scanner.
-2. The cloud carries the full `meshlink://pair` link in eight frames at 12 fps. Each frame is a 15 by 15 grid: three 3 by 3 corner markers, a 3-bit frame index in the fourth corner, and a 23-byte Reed-Solomon block (13 data bytes plus 10 parity bytes, correcting five byte errors) in the remaining cells. The link stream is `[length][UTF-8 link][CRC-32]`, so a link is up to 91 bytes.
-3. The decoder tries four rotations and mirroring, corrects up to five byte errors per frame, collects frames until CRC-32 matches, and requires the `meshlink://pair` prefix. The iPhone camera crops the center 60 percent of the frame and classifies cells by warm-versus-cool pixel brightness.
+2. The cloud carries 20 bytes: 8-byte identity fingerprint, 6-byte nonce, 1 version, 1 flags, 4-byte CRC.
+3. Frames repeat at 12 fps. Each frame adds a frame index and a parity block. The scanner collects frames until the CRC matches.
 4. The controller verifies the fingerprint against the identity key it receives on the control channel.
 5. The controller returns its identity key and a signature over the transcript.
 6. Both sides show a 6-digit SAS. The user confirms on both.
 7. Keys are stored. The session key is derived. The pair is complete.
 
 Fallbacks, always available:
-- A QR code with the same link. Scan with `AVCaptureMetadataOutput`. The Mac and Windows pairing sheets offer "Use QR".
-- "Copy link" on the Mac sheet, pasted into the controller.
+- A QR code with the same 20 bytes. Scan with `AVCaptureMetadataOutput`.
 - A 6-digit code typed by the user. Same SAS, no camera.
 
 Visual design:
-- One uniform particle sphere with no visible tile or border. The Mac draws 6,800 particles on a 360 point SwiftUI Canvas; Windows draws 6,000 on a 320 point HTML canvas.
-- Particles inside a centered ±0.54 square carry the grid by color: warm white for 1, pale blue for 0. Particles outside use a neutral warm and cool mix.
-- The sphere roils at 30 fps; the code frames advance at 12 fps.
+- 30k points in a curl-noise flow field, converging into a sphere, then into a checkmark.
+- Metal compute on iOS and macOS Swift. WebGL2 instancing in the Tauri webview.
+- The code ring sits inside the cloud and pulses at 12 fps. It is readable by the camera but not obvious to the eye.
+- Reduce motion respects the accessibility setting.
 
 ### 4.10 UI surfaces
 
@@ -474,7 +474,6 @@ section 6 is the live status.
 - Swift Mac target M7b: Network.framework WebSocket server, hello/challenge auth, sealed control frames, UDP pointer input, CGEvent injection, clipboard text, file transfer, and QR pairing. The app reuses the Rust identity seed and peer store on first run, so the paired phone keeps working.
 - Verified on 2026-12-10: the iPhone connects to the Swift target over Tailscale and controls the Mac with cursor, mouse, and keyboard. The Rust daemon is stopped on macOS and remains the Windows target.
 - iOS client: alpha app icon, liquid glass control shelf that morphs from a static 3-line button, quick reconnect, connection-loss banner, device-specific hardware icons, a redesigned device page with a session log, top-right disconnect, and a pinned bottom action bar. Accent is pastel violet. Built with xtool on the iOS 27 SDK; deployment target is iOS 26.
-- Pairing cloud (2026-12-15): one uniform particle sphere carries eight 15 by 15 frames by warm/cool tint with no visible tile. Each frame holds a 23-byte Reed-Solomon block (13 data plus 10 parity, correcting five byte errors); the link stream is `[length][UTF-8 link][CRC-32]`. The Swift and TypeScript encoders match byte for byte. Mac and Windows pairing sheets show the cloud with `Use QR` fallback; the Mac sheet also has `Copy link`. The iOS scanner crops the center 60 percent of the camera buffer and decodes via the shared `VisualCodeCapture`. Synthetic capture, rotation, error-correction, and real-screenshot decode tests pass. Pending: live iPhone camera scan of the cloud.
 - M4a complete on 2026-12-10: the Mac app pairs with the PC over a `meshlink://pair` link, stores the target, and runs a Swift `CGEventTap` edge controller. The PC accepts it and injects through `SendInput`. Verified: all four edge directions, pointer, clicks, keyboard, scroll, Mac cursor hides while remote and returns on release. The Windows target must run in the interactive desktop session; `SendInput` from session 0 does nothing.
 - M4b complete on 2026-12-10: Windows low-level mouse and keyboard hooks, warp-to-center capture, Rust edge session, and PC-to-Mac edge control. Verified both directions with pointer, clicks, keyboard, scroll, cursor hiding, and return. The PC target and edge run in the interactive desktop session (session 1); session 0 cannot inject. Pairing uses `meshlinkd pair-client` with this Mac's QR link.
 - Next: the Windows GUI (Tauri) over the Rust daemon, with the edge arrangement canvas. Then M4c (lease arbitration so the phone and both edge controllers coexist, sleep and stuck-key recovery, top and bottom hooks on Windows).
