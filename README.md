@@ -7,15 +7,15 @@ Codename: `meshlink`. Brand name comes before release.
 
 ## Status
 
-Working prototype, 2026-12-11.
+Working prototype, 2026-12-15.
 
 - iPhone 15 on iOS 27.3 controls a Mac and a Windows PC over LAN or Tailscale.
-- Pairing with a scanned QR and a six-digit SAS.
+- Pairing with a scanned particle cloud, a QR fallback, or a copied link, plus a six-digit SAS.
 - Trackpad, clicks, scroll, on-screen keyboard, hardware keyboard, and file transfer.
 - Sealed control frames and UDP input, with a 5 s keepalive and idle-sleep guard.
 - The iOS app builds with xtool.
 - The SwiftUI Mac app is the Mac target: WebSocket control, sealed UDP input,
-  CGEvent injection, clipboard, file transfer, QR pairing, launch at login,
+  CGEvent injection, clipboard, file transfer, pairing cloud with QR fallback, launch at login,
   and the freeform edge arrangement canvas.
 - The Mac app ships as a signed DMG. A local code-signing identity keeps TCC
   grants across rebuilds.
@@ -193,7 +193,7 @@ into elevated windows because of UIPI. The UAC desktop is out of scope.
 ## Windows client
 
 `apps/windows/` is the product Windows shell. It is a Tauri v2 app with a tray
-icon, close-to-tray, target and edge control, QR pairing, controller pairing,
+icon, close-to-tray, target and edge control, pairing cloud with QR fallback, controller pairing,
 real `EnumDisplayMonitors` display plates, and the freeform arrangement canvas.
 
 Build the NSIS installer on the PC:

@@ -76,9 +76,9 @@ struct PairingView: View {
                 Spacer()
 
                 VStack(spacing: 8) {
-                    Text(controller.phase == .connecting ? "Connecting…" : "Scan the code on your Mac or PC")
+                    Text(controller.phase == .connecting ? "Connecting…" : "Scan the pairing cloud on your Mac or PC")
                         .font(.headline)
-                    Text("Open meshlink on the target and point this camera at the QR code.")
+                    Text("Point this camera at the pairing cloud. A QR code also works.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

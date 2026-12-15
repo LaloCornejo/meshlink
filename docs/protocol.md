@@ -190,10 +190,12 @@ payload[length] | tag[16]
 ### 6.1 First pairing
 
 1. The target enters pairing mode and shows the particle cloud. The cloud
-   carries the target fingerprint and a 6-byte nonce.
-2. The controller scans the cloud and decodes 20 bytes.
-3. The controller connects to `ws://target:47800` and sends `hello` with its
-   identity.
+   carries the full `meshlink://pair` link with host, ports, fingerprint, and
+   a 6-byte nonce over eight Reed-Solomon frames.
+2. The controller scans the cloud and decodes the link, or scans the QR tile or
+   pastes the link.
+3. The controller connects to the link's pairing port and sends `hello` with
+   its identity.
 4. The target replies `hello_ok` and `pair_begin` with the same nonce.
 5. The controller checks that the decoded fingerprint and nonce match.
 6. The controller sends `pair_proof`: a signature over

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -10,6 +10,8 @@ import QRCode from "qrcode";
 
 import { api } from "../lib/api";
 import { formatSas } from "../lib/format";
+import { visualFrames } from "../lib/visualCode";
+import { PairingCloud } from "./PairingCloud";
 import type { PairKind, Status } from "../types";
 
 interface PairingDialogProps {
@@ -78,7 +80,12 @@ export function PairingDialog({
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showQR, setShowQR] = useState(false);
   const pairing = status.pairing;
+  const cloud = useMemo(
+    () => (pairing.link ? visualFrames(pairing.link) : null),
+    [pairing.link],
+  );
 
   const close = async () => {
     try {
@@ -96,6 +103,7 @@ export function PairingDialog({
     setBusy(false);
     setConfirmed(false);
     setCopied(false);
+    setShowQR(false);
   }, [open, pairing.kind]);
 
   useEffect(() => {
@@ -187,6 +195,27 @@ export function PairingDialog({
 
   const idle = pairing.phase === "idle";
   const isTarget = (pairing.kind ?? tab) === "target";
+  const codeCarrier = isTarget ? (
+    <>
+      {cloud && !showQR ? (
+        <PairingCloud
+          frames={cloud}
+          mode={pairing.phase === "confirming" ? "confirming" : "waiting"}
+        />
+      ) : (
+        <QrTile link={pairing.link} />
+      )}
+      {cloud && (
+        <button
+          className="text-button pairing-cloud__toggle"
+          onClick={() => setShowQR((value) => !value)}
+          type="button"
+        >
+          {showQR ? "Use cloud" : "Use QR"}
+        </button>
+      )}
+    </>
+  ) : null;
 
   return (
     <div
@@ -234,7 +263,7 @@ export function PairingDialog({
               type="button"
             >
               <span>This PC as target</span>
-              <small>Show a code</small>
+              <small>Show a cloud</small>
             </button>
             <button
               aria-selected={tab === "controller"}
@@ -328,7 +357,7 @@ export function PairingDialog({
 
           {pairing.phase === "waiting" && (
             <div className="pair-flow">
-              {isTarget && <QrTile link={pairing.link} />}
+              {codeCarrier}
               {isTarget && pairing.link && (
                 <div className="link-row">
                   <code className="link-code">{pairing.link}</code>
@@ -387,7 +416,7 @@ export function PairingDialog({
 
           {pairing.phase === "confirming" && pairing.sas && (
             <div className="pair-flow">
-              {isTarget && <QrTile link={pairing.link} />}
+              {codeCarrier}
               <SasBlock sas={pairing.sas} />
               <p className="pair-note pair-note--center">
                 {isTarget
