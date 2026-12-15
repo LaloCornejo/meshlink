@@ -22,7 +22,7 @@ struct PairingView: View {
                 .buttonStyle(.plain)
             }
 
-            Text("Scan this code from the meshlink app on the iPhone or iPad.")
+            Text("Scan this QR code from the meshlink app on the iPhone or iPad.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 7)
@@ -136,27 +136,20 @@ struct PairingView: View {
         }
     }
 
+    @ViewBuilder
     private var qrTile: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white)
-            if let image = session.qrImage {
-                Image(nsImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(14)
-            } else {
+        if let matrix = session.qrMatrix {
+            StyledQRCodeView(matrix: matrix)
+                .frame(width: 236, height: 236)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Theme.panel)
                 ProgressView()
                     .controlSize(.small)
             }
+            .frame(width: 236, height: 236)
         }
-        .frame(width: 208, height: 208)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Theme.ion.opacity(isConfirming ? 0.45 : 0.18), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.4), radius: 18, y: 10)
     }
 
     private var status: some View {
@@ -205,5 +198,145 @@ struct PairingView: View {
         guard sas.count == 6 else { return sas }
         let middle = sas.index(sas.startIndex, offsetBy: 3)
         return "\(sas[..<middle]) \(sas[middle...])"
+    }
+}
+
+
+/// Gradient, rounded-module QR code with custom finder eyes and a center mark.
+/// The light face and dark ink keep the code readable by the camera scanner.
+private struct StyledQRCodeView: View {
+    let matrix: [[Bool]]
+
+    private static let faceStart = Color(red: 0.965, green: 0.992, blue: 0.986)
+    private static let faceEnd = Color(red: 0.925, green: 0.950, blue: 1.0)
+    private static let inkTeal = Color(red: 0.020, green: 0.200, blue: 0.200)
+    private static let inkNavy = Color(red: 0.040, green: 0.130, blue: 0.260)
+    private static let inkViolet = Color(red: 0.150, green: 0.070, blue: 0.340)
+    private static let ion = Color(red: 0.373, green: 0.890, blue: 0.808)
+    private static let violet = Color(red: 0.706, green: 0.608, blue: 1.0)
+
+    private var badgeDiameter: CGFloat {
+        let count = matrix.count
+        guard count > 0 else { return 0 }
+        let cell = 236.0 / (CGFloat(count) + 8.0)
+        return cell * 4.6 * 2.0 * 0.94
+    }
+
+    var body: some View {
+        let side = 236.0
+        Canvas { context, size in
+            let sideLength = min(size.width, size.height)
+            let faceRect = CGRect(origin: .zero, size: CGSize(width: sideLength, height: sideLength))
+            let faceShading = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [Self.faceStart, Self.faceEnd]),
+                startPoint: .zero,
+                endPoint: CGPoint(x: sideLength, y: sideLength)
+            )
+            let inkShading = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [Self.inkTeal, Self.inkNavy, Self.inkViolet]),
+                startPoint: .zero,
+                endPoint: CGPoint(x: sideLength, y: sideLength)
+            )
+            let facePath = Path(roundedRect: faceRect, cornerRadius: 24, style: .continuous)
+            context.fill(facePath, with: faceShading)
+
+            let count = matrix.count
+            guard count > 0 else { return }
+            let quiet = 4.0
+            let cell = sideLength / (CGFloat(count) + quiet * 2)
+            let origin = quiet * cell
+
+            func isFinder(_ row: Int, _ column: Int) -> Bool {
+                (row < 7 && column < 7)
+                    || (row < 7 && column >= count - 7)
+                    || (row >= count - 7 && column < 7)
+            }
+
+            let moduleInset = cell * 0.04
+            let moduleSize = cell - moduleInset * 2
+            let moduleRadius = moduleSize * 0.28
+            for row in 0 ..< count {
+                for column in 0 ..< count where matrix[row][column] && !isFinder(row, column) {
+                    let rect = CGRect(
+                        x: origin + CGFloat(column) * cell + moduleInset,
+                        y: origin + CGFloat(row) * cell + moduleInset,
+                        width: moduleSize,
+                        height: moduleSize
+                    )
+                    context.fill(Path(roundedRect: rect, cornerRadius: moduleRadius), with: inkShading)
+                }
+            }
+
+            let finders = [(0, 0), (0, count - 7), (count - 7, 0)]
+            for (row, column) in finders {
+                let x = origin + CGFloat(column) * cell
+                let y = origin + CGFloat(row) * cell
+                context.fill(
+                    Path(roundedRect: CGRect(x: x, y: y, width: 7 * cell, height: 7 * cell), cornerRadius: 1.75 * cell),
+                    with: inkShading
+                )
+                context.fill(
+                    Path(
+                        roundedRect: CGRect(x: x + cell, y: y + cell, width: 5 * cell, height: 5 * cell),
+                        cornerRadius: 1.15 * cell
+                    ),
+                    with: faceShading
+                )
+                context.fill(
+                    Path(
+                        roundedRect: CGRect(x: x + 2 * cell, y: y + 2 * cell, width: 3 * cell, height: 3 * cell),
+                        cornerRadius: 0.85 * cell
+                    ),
+                    with: inkShading
+                )
+            }
+
+            let center = origin + CGFloat(count) * cell * 0.5
+            let badgeRadius = cell * 4.6
+            let badgeRect = CGRect(
+                x: center - badgeRadius,
+                y: center - badgeRadius,
+                width: badgeRadius * 2,
+                height: badgeRadius * 2
+            )
+            context.fill(Path(ellipseIn: badgeRect), with: inkShading)
+            let ringRect = badgeRect.insetBy(dx: 1.5, dy: 1.5)
+            context.stroke(
+                Path(ellipseIn: ringRect),
+                with: .linearGradient(
+                    Gradient(colors: [Self.ion, Self.violet]),
+                    startPoint: CGPoint(x: ringRect.minX, y: ringRect.minY),
+                    endPoint: CGPoint(x: ringRect.maxX, y: ringRect.maxY)
+                ),
+                lineWidth: 1.5
+            )
+        }
+        .frame(width: side, height: side)
+        .overlay(
+            Image("Brand")
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: badgeDiameter, height: badgeDiameter)
+                .clipShape(Circle())
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Self.ion.opacity(0.75),
+                            Self.violet.opacity(0.55),
+                            Self.ion.opacity(0.25),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+        )
+        .shadow(color: Self.ion.opacity(0.16), radius: 24)
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
     }
 }

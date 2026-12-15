@@ -44,7 +44,7 @@ final class PairingSession: ObservableObject {
 
     @Published private(set) var phase: Phase = .waiting
     @Published private(set) var link = ""
-    @Published private(set) var qrImage: NSImage?
+    @Published private(set) var qrMatrix: [[Bool]]?
     @Published private(set) var sas: String?
     @Published private(set) var addresses: [PairingAddress] = []
     @Published private(set) var selected: PairingAddress?
@@ -252,7 +252,7 @@ final class PairingSession: ObservableObject {
     private func buildLink() {
         guard let selected else {
             link = ""
-            qrImage = nil
+            qrMatrix = nil
             return
         }
         let code = PairingCode(
@@ -261,7 +261,7 @@ final class PairingSession: ObservableObject {
             flags: 0b11
         )
         link = "meshlink://pair?v=1&h=\(selected.host)&p=\(pairPort)&tp=\(targetPort)&d=\(code.encodedBase64URL)"
-        qrImage = QRCode.image(for: link)
+        qrMatrix = QRCode.matrix(for: link)
     }
 
     private func receiveText(_ connection: WebSocketConnection) async throws -> Data {
@@ -280,15 +280,49 @@ final class PairingSession: ObservableObject {
 }
 
 enum QRCode {
-    static func image(for text: String) -> NSImage? {
+    private static let context = CIContext(options: [.useSoftwareRenderer: false])
+
+    /// Return the QR module matrix without the encoder's built-in quiet zone.
+    static func matrix(for text: String) -> [[Bool]]? {
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(Data(text.utf8), forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
+        filter.setValue("H", forKey: "inputCorrectionLevel")
         guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let rep = NSCIImageRep(ciImage: scaled)
-        let image = NSImage(size: rep.size)
-        image.addRepresentation(rep)
-        return image
+        let extent = output.extent
+        let width = Int(extent.width)
+        let height = Int(extent.height)
+        guard width > 8, height > 8, width == height else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        context.render(
+            output,
+            toBitmap: &pixels,
+            rowBytes: width * 4,
+            bounds: CGRect(x: 0, y: 0, width: width, height: height),
+            format: .RGBA8,
+            colorSpace: CGColorSpaceCreateDeviceRGB()
+        )
+        var minX = width
+        var maxX = -1
+        var minY = height
+        var maxY = -1
+        for y in 0 ..< height {
+            for x in 0 ..< width where pixels[(y * width + x) * 4] < 128 {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        let side = maxX - minX + 1
+        guard side == maxY - minY + 1 else { return nil }
+        var rows = [[Bool]](repeating: [Bool](repeating: false, count: side), count: side)
+        for y in 0 ..< side {
+            for x in 0 ..< side {
+                let offset = ((minY + y) * width + (minX + x)) * 4
+                rows[y][x] = pixels[offset] < 128
+            }
+        }
+        return rows
     }
 }

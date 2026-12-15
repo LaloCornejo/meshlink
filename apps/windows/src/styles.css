@@ -1245,20 +1245,22 @@ textarea {
   align-self: center;
   display: grid;
   place-items: center;
-  width: 250px;
-  height: 250px;
-  padding: 13px;
-  border: 1px solid rgba(95, 227, 206, 0.18);
-  border-radius: 10px;
-  background: #f4f8f9;
-  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.38);
+  width: 236px;
+  height: 236px;
+  padding: 0;
+  border: 1px solid rgba(95, 227, 206, 0.38);
+  border-radius: 24px;
+  background: #f3fbf9;
+  box-shadow:
+    0 0 24px rgba(95, 227, 206, 0.16),
+    0 16px 34px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
 }
 
 .qr-tile canvas {
   display: block;
-  width: 224px;
-  height: 224px;
-  image-rendering: pixelated;
+  width: 236px;
+  height: 236px;
 }
 
 .qr-tile--empty {
