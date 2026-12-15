@@ -17,6 +17,8 @@ use meshlink_proto::{
 use qrcode::render::unicode::Dense1x2;
 use qrcode::QrCode;
 use tokio::net::{TcpListener, TcpStream};
+
+use crate::rate_limit::RateLimiter;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
@@ -52,19 +54,45 @@ pub async fn run(
     let mut nonce = new_nonce();
     print_code(&public, &host, port, target_port, nonce)?;
 
+    let mut limiter = RateLimiter::new(
+        5,
+        Duration::from_secs(60),
+        Duration::from_secs(2),
+        Duration::from_secs(300),
+    );
     loop {
         let (tcp, addr) = listener.accept().await.context("accept")?;
+        let ip = addr.ip();
+        if let Some(wait) = limiter.retry_after(ip) {
+            println!(
+                "\nconnection from {addr} rate limited for {}s",
+                wait.as_secs().max(1)
+            );
+            drop(tcp);
+            continue;
+        }
         println!("\nconnection from {addr}");
         match handle(tcp, &name, &device_id, &identity, nonce, yes).await {
             Ok(Some(peer)) => {
+                limiter.success(ip);
                 println!("paired with {} ({})", peer.name, peer.device_id);
                 peers.upsert(peer);
                 peers.save()?;
                 nonce = new_nonce();
                 print_code(&public, &host, port, target_port, nonce)?;
             }
-            Ok(None) => {}
-            Err(error) => println!("pairing failed: {error:#}"),
+            Ok(None) => limiter.success(ip),
+            Err(error) => {
+                let block = limiter.failure(ip);
+                if block.is_zero() {
+                    println!("pairing failed: {error:#}");
+                } else {
+                    println!(
+                        "pairing failed: {error:#}; backing off {}s",
+                        block.as_secs().max(1)
+                    );
+                }
+            }
         }
     }
 }

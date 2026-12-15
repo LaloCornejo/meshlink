@@ -31,8 +31,9 @@ Both apps can launch at login. See `PLAN.md`.
 
 ```
 crates/            Rust workspace: protocol, crypto, net, input, capture
-apps/windows/      Tauri v2 Windows client: tray, pairing, arrangement canvas
-apps/desktop/      legacy Tauri v2 shell (superseded by apps/windows)
+apps/windows-gpui/ native Rust GPUI Windows client: tray, pairing, arrangement canvas
+apps/windows/      legacy Tauri v2 Windows client
+apps/desktop/      legacy Tauri v2 shell
 apple/             Swift package: MeshlinkKit, iOS app, native Mac app, probes
 apple/mac/         SwiftUI Mac client: arrangement canvas, discovery
 docs/              protocol, pairing, ADRs
@@ -192,26 +193,23 @@ into elevated windows because of UIPI. The UAC desktop is out of scope.
 
 ## Windows client
 
-`apps/windows/` is the product Windows shell. It is a Tauri v2 app with a tray
-icon, close-to-tray, target and edge control, QR pairing, controller pairing,
-real `EnumDisplayMonitors` display plates, and the freeform arrangement canvas.
+`apps/windows-gpui/` is the product Windows shell: a native Rust Cargo app built
+on GPUI (Zed's UI framework). It has a tray icon, close-to-tray, target and edge
+control, styled QR pairing with the meshlink icon, controller pairing, real
+`EnumDisplayMonitors` display plates, and the freeform arrangement canvas. It
+does not need WebView2 or the Tauri runtime.
 
-Build the NSIS installer on the PC:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File apps\windows\build.ps1
-```
-
-Run from source:
+Build the release binary and NSIS installer on the PC:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File apps\windows\dev.ps1
+powershell -ExecutionPolicy Bypass -File apps\windows-gpui\build.ps1
 ```
 
-See `apps/windows/README.md` for the PC steps and the tray behavior. The app
-starts `meshlinkd.exe` as a sidecar without a console. `MESHLINKD_BIN` overrides
-the engine path. The pairing listener uses port 47802 so the target keeps
-running on 47800.
+The app starts `meshlinkd.exe` as a sidecar without a console. `MESHLINKD_BIN`
+overrides the engine path. The pairing listener uses port 47802 so the target
+keeps running on 47800. Logs persist to `%APPDATA%\meshlink\meshlink\data\meshlink.log`.
+The installer is unsigned until a code-signing certificate is configured, so
+SmartScreen warns on first launch. `apps/windows/` remains the legacy Tauri shell.
 
 ## macOS client
 

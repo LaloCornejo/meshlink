@@ -56,7 +56,7 @@ Version 1 works on one local network. A routerless mode comes later, behind a tr
 | Reach | Same LAN only. No internet relay, no accounts. |
 | Control model | Session/picker plus trackpad on touch. Edge switching with a layout canvas on desktop. |
 | Pairing | Animated particle cloud with an encoded key. Camera scan. QR and 6-digit SAS fallback. |
-| Desktop stack | Native SwiftUI Mac app for target and edge control. Rust `meshlinkd` plus a Tauri v2 Windows GUI. |
+| Desktop stack | Native SwiftUI Mac app for target and edge control. Rust `meshlinkd` plus a native Rust GPUI Windows GUI. |
 | Apple stack | SwiftUI, Metal, AVFoundation, CryptoKit, Network.framework. |
 | Minimum OS | iOS/iPadOS 26.0. macOS 15.0. Windows 10 1903+ and Windows 11. |
 | Distribution | Personal sideload. App Store later. |
@@ -377,7 +377,7 @@ Estimates assume one developer with AI assistance. They are ranges, not commitme
 
 ### M9 — Windows GUI (deviation, added 2026-12-10)
 
-- The Windows client is not CLI-only. A Tauri v2 shell wraps `meshlinkd` with the same product language as the Mac app: target status, pairing, device list, and the edge arrangement canvas.
+- The Windows client is not CLI-only. A native Rust GPUI app (Cargo crate `apps/windows-gpui`) wraps `meshlinkd` with the same product language as the Mac app: target status, pairing, device list, and the edge arrangement canvas.
 - Reuse `apps/desktop` as the base and restyle it to match the Mac Observatory world. No Tauri on macOS.
 - **Done when:** the PC can run the GUI, pair a phone and a Mac, arrange screens, and start edge control.
 
@@ -476,6 +476,7 @@ section 6 is the live status.
 - iOS client: alpha app icon, liquid glass control shelf that morphs from a static 3-line button, quick reconnect, connection-loss banner, device-specific hardware icons, a redesigned device page with a session log, top-right disconnect, and a pinned bottom action bar. Accent is pastel violet. Built with xtool on the iOS 27 SDK; deployment target is iOS 26.
 - M4a complete on 2026-12-10: the Mac app pairs with the PC over a `meshlink://pair` link, stores the target, and runs a Swift `CGEventTap` edge controller. The PC accepts it and injects through `SendInput`. Verified: all four edge directions, pointer, clicks, keyboard, scroll, Mac cursor hides while remote and returns on release. The Windows target must run in the interactive desktop session; `SendInput` from session 0 does nothing.
 - M4b complete on 2026-12-10: Windows low-level mouse and keyboard hooks, warp-to-center capture, Rust edge session, and PC-to-Mac edge control. Verified both directions with pointer, clicks, keyboard, scroll, cursor hiding, and return. The PC target and edge run in the interactive desktop session (session 1); session 0 cannot inject. Pairing uses `meshlinkd pair-client` with this Mac's QR link.
+- Windows GPUI client (2026-12-15): new native Cargo crate `apps/windows-gpui` on GPUI 0.3 replaces the Tauri shell for the Windows app. Tray, close-to-tray, styled QR pairing with the meshlink icon, controller pairing, arrangement canvas with snapping, inspector, file send, launch at login, persistent log file, and panic hook. Audit fixes: uninstaller removes the Run value and optionally app data; startup registry state refreshes on a watcher; auth and pairing listeners rate-limit failures with exponential backoff; `--edge` validates all four edges and bottom edge is supported; heavy runtime tests no longer leave scheduled tasks.
 - Next: the Windows GUI (Tauri) over the Rust daemon, with the edge arrangement canvas. Then M4c (lease arbitration so the phone and both edge controllers coexist, sleep and stuck-key recovery, top and bottom hooks on Windows).
 - macOS icon: AppIcon.icns, runtime Dock icon from the Brand asset, header Brand mark. Launchpad cache reset.
 - Pending: QR pairing test on a fresh device, edge forwarding, in-app viewer, multi-monitor, packaging.

@@ -7,6 +7,7 @@ mod clipboard_sync;
 mod edge;
 mod pair_client;
 mod pairing;
+mod rate_limit;
 mod store;
 mod target;
 
@@ -44,9 +45,8 @@ enum Command {
     Doctor,
     /// Forward local input to a paired neighbor at a screen edge.
     Edge {
-        /// Local edge that leads to the neighbor: left, right, top, bottom,
-        /// or boundary when --at-x is set.
-        #[arg(long, default_value = "right")]
+        /// Local edge that leads to the neighbor: left, right, top, or bottom.
+        #[arg(long, default_value = "right", value_parser = ["left", "right", "top", "bottom"])]
         edge: String,
         /// Internal monitor boundary in virtual-desktop pixels.
         #[arg(long)]

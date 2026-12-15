@@ -42,4 +42,4 @@ rebuilds. Re-grant once after changing the signing identity.
 - No manifest permission for input injection in a normal user session.
 - The app cannot inject into elevated windows because of UIPI. Document it.
 - Add a firewall rule for TCP 47800 and UDP 47801 on first run.
-- WebView2 runtime is required for the Tauri shell.
+- WebView2 runtime is required only for the legacy Tauri shell. The GPUI Windows client needs no webview.

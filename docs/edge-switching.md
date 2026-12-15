@@ -127,7 +127,7 @@ A JSON file at `~/Library/Application Support/meshlink/meshlink/layout.json`
 }
 ```
 
-For M4 only left and right edges matter. Top and bottom are reserved.
+All four edges (left, right, top, and bottom) are supported. The Windows UI resolves the bottom edge automatically when the Mac sits below a display; `meshlinkd edge --edge` accepts only `left`, `right`, `top`, or `bottom`, and rejects other values at startup.
 
 ## 4. Edge state machine
 

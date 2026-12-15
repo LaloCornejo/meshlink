@@ -29,6 +29,8 @@ use meshlink_proto::{
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
+use crate::rate_limit::RateLimiter;
+
 use crate::store::{self, PeerStore, StoredPeer};
 
 /// How long a controller keeps the pointer without renewing.
@@ -224,8 +226,25 @@ pub async fn run(name: String, port: u16) -> Result<()> {
     }
     println!("  pairing:     run `meshlinkd pair` to add a controller");
 
+    let limiter = Arc::new(Mutex::new(RateLimiter::new(
+        8,
+        Duration::from_secs(10),
+        Duration::from_secs(5),
+        Duration::from_secs(300),
+    )));
     loop {
         let (tcp, addr) = listener.accept().await.context("accept")?;
+        let ip = addr.ip();
+        let retry = limiter
+            .lock()
+            .map(|mut guard| guard.retry_after(ip))
+            .ok()
+            .flatten();
+        if let Some(wait) = retry {
+            println!("session from {addr} rate limited for {}s", wait.as_secs().max(1));
+            drop(tcp);
+            continue;
+        }
         let identity = Arc::clone(&identity);
         let device_id = device_id.clone();
         let session_name = name.clone();
@@ -234,6 +253,7 @@ pub async fn run(name: String, port: u16) -> Result<()> {
         let session_input = Arc::clone(&active_input);
         let session_udp = Arc::clone(&udp);
         let session_source = Arc::clone(&last_source);
+        let session_limiter = Arc::clone(&limiter);
         tokio::spawn(async move {
             match handle(
                 tcp,
@@ -248,8 +268,26 @@ pub async fn run(name: String, port: u16) -> Result<()> {
             )
             .await
             {
-                Ok(()) => println!("session from {addr} closed"),
-                Err(error) => println!("session from {addr} rejected: {error:#}"),
+                Ok(()) => {
+                    if let Ok(mut guard) = session_limiter.lock() {
+                        guard.success(ip);
+                    }
+                    println!("session from {addr} closed");
+                }
+                Err(error) => {
+                    let block = session_limiter
+                        .lock()
+                        .map(|mut guard| guard.failure(ip))
+                        .unwrap_or(Duration::ZERO);
+                    if block.is_zero() {
+                        println!("session from {addr} rejected: {error:#}");
+                    } else {
+                        println!(
+                            "session from {addr} rejected: {error:#}; backing off {}s",
+                            block.as_secs().max(1)
+                        );
+                    }
+                }
             }
         });
     }
