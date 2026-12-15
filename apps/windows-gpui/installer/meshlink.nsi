@@ -15,7 +15,7 @@ InstallDirRegKey HKCU "Software\meshlink" "InstallDir"
 
 Page directory
 Page instfiles
-UninstPage confirm
+UninstPage uninstConfirm
 UninstPage instfiles
 
 Section "meshlink" SecMain

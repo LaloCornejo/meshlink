@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use gpui::{
     AnyElement, Context, Entity, Image, ImageFormat, MouseButton, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Render, Stateful, Window, WindowControlArea, div, img, linear_color_stop,
-    linear_gradient, prelude::*, px, rgb, rgba,
+    linear_gradient, prelude::*, px, rgb, rgba, size,
 };
 use serde::{Deserialize, Serialize};
 
@@ -292,6 +292,9 @@ impl AppView {
             hide_main_window();
             false
         });
+        if cfg!(windows) {
+            window.resize(size(px(1200.), px(780.)));
+        }
 
         Self {
             backend,
