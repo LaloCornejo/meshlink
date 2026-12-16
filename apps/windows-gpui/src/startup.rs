@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use crate::state::AppState;
 
@@ -118,8 +117,8 @@ fn query_entry() -> Option<String> {
     None
 }
 
-/// Cached flag. The watcher thread refreshes it every few seconds so an
-/// external registry change does not need an app restart.
+/// Read the Run value once, then keep the toggle state in memory. Turning the
+/// toggle on or off writes the registry through `set_enabled`.
 pub fn enabled() -> bool {
     if !LOADED.swap(true, Ordering::SeqCst) {
         ENABLED.store(query_entry().is_some(), Ordering::SeqCst);
@@ -199,30 +198,6 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
     ENABLED.store(enabled, Ordering::SeqCst);
     LOADED.store(true, Ordering::SeqCst);
     Ok(())
-}
-
-/// Keep the stored path current after an install or a move.
-pub fn refresh() {
-    let entry = query_entry();
-    LOADED.store(true, Ordering::SeqCst);
-    ENABLED.store(entry.is_some(), Ordering::SeqCst);
-    if entry.is_some() {
-        let _ = set_enabled(true);
-    }
-}
-
-pub fn start_watcher() {
-    if cfg!(not(target_os = "windows")) {
-        return;
-    }
-    std::thread::spawn(|| {
-        loop {
-            std::thread::sleep(Duration::from_secs(5));
-            let current = query_entry().is_some();
-            ENABLED.store(current, Ordering::SeqCst);
-            LOADED.store(true, Ordering::SeqCst);
-        }
-    });
 }
 
 /// Release builds opt in once. The marker keeps a later manual disable.

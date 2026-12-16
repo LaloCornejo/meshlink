@@ -45,7 +45,6 @@ fn main() {
     let run_state = state.clone();
     application().run(move |cx: &mut App| {
         input::bind_input_keys(cx);
-        startup::start_watcher();
         startup::apply_default(&run_state);
         engine::auto_start(&run_state);
 
