@@ -98,11 +98,13 @@ struct RootView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(MeshTheme.text)
                 }
-                .padding(.horizontal, 8)
-                .frame(minHeight: 44)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+                .background(Capsule().fill(MeshTheme.panel.opacity(0.9)))
+                .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
                 .contentShape(Capsule())
             }
-            .buttonStyle(.glass)
+            .buttonStyle(PairButtonStyle())
             .disabled(identity == nil)
         }
         .padding(.horizontal, 16)
@@ -235,5 +237,14 @@ struct RootView: View {
         } catch {
             setupError = error.localizedDescription
         }
+    }
+}
+
+private struct PairButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
