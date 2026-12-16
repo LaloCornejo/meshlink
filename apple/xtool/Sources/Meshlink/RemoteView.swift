@@ -13,6 +13,9 @@ struct RemoteView: View {
     @State private var headerExpanded = false
     @State private var lastToggle = Date.distantPast
     @State private var headerContentVisible = false
+    @State private var videoZoom: CGFloat = 1
+    @State private var videoOffset: CGSize = .zero
+    @State private var pinchLastCenter: CGPoint = .zero
     @Namespace private var headerNamespace
 
     private let onReconnect: () -> Void
@@ -24,65 +27,106 @@ struct RemoteView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack(alignment: .bottom) {
-                if let frame = model.frame {
-                    Image(uiImage: frame)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.black)
+            GeometryReader { proxy in
+                ZStack(alignment: .bottom) {
+                    if let frame = model.frame {
+                        ZStack {
+                            Color.black
+                            Image(uiImage: frame)
+                                .resizable()
+                                .scaledToFit()
+                                .scaleEffect(videoZoom)
+                                .offset(videoOffset)
+                        }
+                        .frame(
+                            width: max(proxy.size.width - 16, 1),
+                            height: max(proxy.size.height - 16, 1)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .padding(.horizontal, 8)
-                        .padding(.top, 8)
-                }
-
-                TrackpadSurface(
-                    onMove: { delta, size in
-                        model.move(by: delta, in: size)
-                    },
-                    onScroll: { delta in
-                        model.scroll(by: delta)
-                    },
-                    onClick: { button in
-                        model.click(button: button)
-                    },
-                    onDragStart: {
-                        model.dragDown()
-                    },
-                    onDragEnd: {
-                        model.dragUp()
-                    }
-                )
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(MeshTheme.panel.opacity(model.frame == nil ? 0.55 : 0.18))
                         .overlay(
                             RoundedRectangle(cornerRadius: 20, style: .continuous)
                                 .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
                         )
-                )
-                .padding(.horizontal, 8)
-                .padding(.top, 8)
-
-                if model.frame == nil {
-                    VStack(spacing: 8) {
-                        ProgressView()
-                        Text("Waiting for screen…")
-                            .font(.system(size: 12))
-                            .foregroundStyle(MeshTheme.muted)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-                } else {
-                    Text("tap to click · two fingers to scroll · hold to drag")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(MeshTheme.muted)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(MeshTheme.ink.opacity(0.72)))
-                        .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
-                        .padding(.bottom, 10)
+                        .padding(.top, 8)
                         .allowsHitTesting(false)
+                    }
+
+                    TrackpadSurface(
+                        onMove: { delta, size in
+                            model.move(by: delta, in: size)
+                        },
+                        onScroll: { delta in
+                            model.scroll(by: delta)
+                        },
+                        onClick: { button in
+                            model.click(button: button)
+                        },
+                        onDragStart: {
+                            model.dragDown()
+                        },
+                        onDragEnd: {
+                            model.dragUp()
+                        },
+                        onPinch: handlePinch
+                    )
+                    .background(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(MeshTheme.panel.opacity(model.frame == nil ? 0.55 : 0.18))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                    .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
+                            )
+                    )
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+
+                    if model.frame == nil {
+                        VStack(spacing: 8) {
+                            ProgressView()
+                            Text("Waiting for screen…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(MeshTheme.muted)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .allowsHitTesting(false)
+                    } else {
+                        Text("tap to click · two fingers to scroll · pinch to zoom")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(MeshTheme.muted)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(MeshTheme.ink.opacity(0.72)))
+                            .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
+                            .padding(.bottom, 10)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottom)
+                .overlay(alignment: .bottomTrailing) {
+                    if videoZoom > 1.05 {
+                        Button {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                videoZoom = 1
+                                videoOffset = .zero
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                    .font(.system(size: 9, weight: .semibold))
+                                Text(String(format: "%.1f×", videoZoom))
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
+                            .foregroundStyle(MeshTheme.text)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(MeshTheme.ink.opacity(0.78)))
+                            .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 12)
+                        .accessibilityLabel("Reset video zoom")
+                    }
                 }
             }
 
@@ -369,6 +413,60 @@ struct RemoteView: View {
         }
         .buttonStyle(HeaderIconStyle())
         .accessibilityLabel(label)
+    }
+
+    private func handlePinch(
+        scale: CGFloat,
+        center: CGPoint,
+        size: CGSize,
+        state: UIGestureRecognizer.State
+    ) {
+        switch state {
+        case .began:
+            pinchLastCenter = center
+        case .changed:
+            let nextZoom = min(max(videoZoom * scale, 1), 5)
+            let delta = CGSize(
+                width: center.x - pinchLastCenter.x,
+                height: center.y - pinchLastCenter.y
+            )
+            videoOffset = clampedVideoOffset(
+                CGSize(
+                    width: videoOffset.width + delta.width,
+                    height: videoOffset.height + delta.height
+                ),
+                zoom: nextZoom,
+                viewSize: size
+            )
+            videoZoom = nextZoom
+            pinchLastCenter = center
+        case .ended, .cancelled, .failed:
+            if videoZoom <= 1.03 {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    videoZoom = 1
+                    videoOffset = .zero
+                }
+            } else {
+                videoOffset = clampedVideoOffset(videoOffset, zoom: videoZoom, viewSize: size)
+            }
+        default:
+            break
+        }
+    }
+
+    private func clampedVideoOffset(_ offset: CGSize, zoom: CGFloat, viewSize: CGSize) -> CGSize {
+        guard let image = model.frame, zoom > 1 else { return .zero }
+        let availableW = max(viewSize.width - 16, 1)
+        let availableH = max(viewSize.height - 16, 1)
+        let fit = min(availableW / max(image.size.width, 1), availableH / max(image.size.height, 1))
+        let fittedW = image.size.width * fit
+        let fittedH = image.size.height * fit
+        let maxX = max(0, (fittedW * zoom - availableW) / 2)
+        let maxY = max(0, (fittedH * zoom - availableH) / 2)
+        return CGSize(
+            width: min(max(offset.width, -maxX), maxX),
+            height: min(max(offset.height, -maxY), maxY)
+        )
     }
 
     private var textSheet: some View {

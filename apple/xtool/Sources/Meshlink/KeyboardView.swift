@@ -19,7 +19,7 @@ struct KeyboardView: View {
     @ObservedObject var model: RemoteInputModel
     var compact = false
 
-    private static let rows: [[KeySpec]] = [
+    private let rows: [[KeySpec]] = [
         [
             KeySpec("1", 0x1E), KeySpec("2", 0x1F), KeySpec("3", 0x20), KeySpec("4", 0x21),
             KeySpec("5", 0x22), KeySpec("6", 0x23), KeySpec("7", 0x24), KeySpec("8", 0x25),
@@ -51,13 +51,41 @@ struct KeyboardView: View {
         ],
     ]
 
+    private var gap: CGFloat { compact ? 4 : 5 }
+    private var keyHeight: CGFloat { compact ? 32 : 38 }
+    private var utilityHeight: CGFloat { compact ? 26 : 30 }
+
     var body: some View {
-        VStack(spacing: compact ? 4 : 6) {
-            ForEach(Array(Self.rows.enumerated()), id: \.offset) { _, row in
-                KeyRow(row: row, model: model, compact: compact)
+        GeometryReader { proxy in
+            let inset: CGFloat = compact ? 5 : 7
+            let width = max(proxy.size.width - inset * 2, 1)
+            VStack(spacing: gap) {
+                HStack(spacing: gap) {
+                    KeyButton(
+                        key: KeySpec("esc", 0x29),
+                        model: model,
+                        width: (width - gap) / 2,
+                        height: utilityHeight,
+                        compact: compact,
+                        utility: true
+                    )
+                    KeyButton(
+                        key: KeySpec("tab", 0x2B),
+                        model: model,
+                        width: (width - gap) / 2,
+                        height: utilityHeight,
+                        compact: compact,
+                        utility: true
+                    )
+                }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    KeyRow(row: row, model: model, width: width, height: keyHeight, compact: compact)
+                }
             }
+            .padding(.horizontal, inset)
+            .padding(.top, compact ? 4 : 6)
+            .padding(.bottom, compact ? 4 : 6)
         }
-        .padding(compact ? 6 : 8)
         .background(MeshTheme.ink)
         .overlay(alignment: .top) {
             Rectangle()
@@ -70,56 +98,114 @@ struct KeyboardView: View {
 private struct KeyRow: View {
     let row: [KeySpec]
     @ObservedObject var model: RemoteInputModel
-    var compact = false
+    let width: CGFloat
+    let height: CGFloat
+    let compact: Bool
 
     var body: some View {
-        GeometryReader { proxy in
-            let spacing: CGFloat = 5
-            let total = row.reduce(0) { $0 + $1.units }
-            let unit = max(1, (proxy.size.width - spacing * CGFloat(row.count - 1)) / total)
-            HStack(spacing: spacing) {
-                ForEach(row) { key in
-                    Button {
-                        if key.modifier {
-                            model.toggleModifier(key.usage)
-                        } else {
-                            model.tapKey(key.usage)
-                        }
-                    } label: {
-                        Text(key.label)
-                            .font(
-                                .system(
-                                    size: key.label.count > 1 ? (compact ? 11.5 : 13) : (compact ? 15 : 17),
-                                    weight: .medium,
-                                    design: key.label.count > 1 ? .default : .monospaced
-                                )
-                            )
-                            .frame(width: unit * key.units, height: compact ? 36 : 44)
-                            .background(background(for: key))
-                            .foregroundStyle(
-                                key.modifier && model.armed.contains(key.usage)
-                                    ? MeshTheme.ink
-                                    : MeshTheme.text
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(MeshTheme.hairline, lineWidth: 0.6)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(accessibilityLabel(for: key.label))
-                    .accessibilityAddTraits(
-                        key.modifier && model.armed.contains(key.usage) ? .isSelected : []
-                    )
-                }
+        let spacing: CGFloat = compact ? 4 : 5
+        let total = row.reduce(0) { $0 + $1.units }
+        let unit = max(1, (width - spacing * CGFloat(row.count - 1)) / total)
+        HStack(spacing: spacing) {
+            ForEach(row) { key in
+                KeyButton(
+                    key: key,
+                    model: model,
+                    width: unit * key.units,
+                    height: height,
+                    compact: compact
+                )
             }
         }
-        .frame(height: compact ? 36 : 44)
+    }
+}
+
+private struct KeyButton: View {
+    let key: KeySpec
+    @ObservedObject var model: RemoteInputModel
+    let width: CGFloat
+    let height: CGFloat
+    let compact: Bool
+    var utility = false
+    @State private var pressed = false
+    @State private var repeatTask: Task<Void, Never>?
+
+    private var repeats: Bool {
+        !key.modifier && !utility && [0x2A, 0x50, 0x52, 0x51, 0x4F].contains(key.usage)
     }
 
-    private func accessibilityLabel(for label: String) -> String {
-        switch label {
+    private var armed: Bool {
+        key.modifier && model.armed.contains(key.usage)
+    }
+
+    var body: some View {
+        Text(key.label)
+            .font(font)
+            .frame(width: width, height: height)
+            .background(background)
+            .foregroundStyle(armed ? MeshTheme.ink : MeshTheme.text)
+            .clipShape(RoundedRectangle(cornerRadius: utility ? 8 : 9, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: utility ? 8 : 9, style: .continuous)
+                    .strokeBorder(MeshTheme.hairline, lineWidth: 0.6)
+            )
+            .scaleEffect(pressed ? 0.93 : 1)
+            .opacity(pressed ? 0.78 : 1)
+            .animation(.easeOut(duration: 0.08), value: pressed)
+            .contentShape(RoundedRectangle(cornerRadius: utility ? 8 : 9, style: .continuous))
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !pressed else { return }
+                        pressed = true
+                        if repeats {
+                            model.tapKey(key.usage)
+                            startRepeat()
+                        }
+                    }
+                    .onEnded { _ in
+                        guard pressed else { return }
+                        pressed = false
+                        stopRepeat()
+                        if !repeats {
+                            if key.modifier {
+                                model.toggleModifier(key.usage)
+                            } else {
+                                model.tapKey(key.usage)
+                            }
+                        }
+                    }
+            )
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityAddTraits(armed ? .isSelected : [])
+            .onDisappear { stopRepeat() }
+    }
+
+    private var font: Font {
+        if utility {
+            return .system(size: compact ? 10 : 11.5, weight: .semibold)
+        }
+        if key.label.count > 1 {
+            return .system(size: compact ? 11.5 : 13.5, weight: .medium)
+        }
+        return .system(size: compact ? 15 : 16.5, weight: .medium, design: .monospaced)
+    }
+
+    private var background: Color {
+        if armed {
+            return MeshTheme.ion
+        }
+        if key.modifier || utility {
+            return MeshTheme.panel.opacity(0.95)
+        }
+        return MeshTheme.plateTop.opacity(0.95)
+    }
+
+    private var accessibilityLabel: String {
+        if utility {
+            return key.label == "esc" ? "Escape" : "Tab"
+        }
+        switch key.label {
         case "⌫": return "Delete"
         case "↩": return "Return"
         case "⇧": return "Shift"
@@ -131,17 +217,23 @@ private struct KeyRow: View {
         case "↓": return "Down arrow"
         case "→": return "Right arrow"
         case "space": return "Space"
-        default: return label
+        default: return key.label
         }
     }
 
-    private func background(for key: KeySpec) -> Color {
-        if key.modifier && model.armed.contains(key.usage) {
-            return MeshTheme.ion
+    private func startRepeat() {
+        repeatTask?.cancel()
+        repeatTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            while !Task.isCancelled {
+                model.tapKey(key.usage, feedback: false)
+                try? await Task.sleep(nanoseconds: 75_000_000)
+            }
         }
-        if key.modifier {
-            return MeshTheme.panel.opacity(0.95)
-        }
-        return MeshTheme.plateTop.opacity(0.95)
+    }
+
+    private func stopRepeat() {
+        repeatTask?.cancel()
+        repeatTask = nil
     }
 }

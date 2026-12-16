@@ -292,11 +292,13 @@ final class RemoteInputModel: ObservableObject {
 
     // MARK: Keyboard
 
-    func tapKey(_ usage: UInt16) {
+    func tapKey(_ usage: UInt16, feedback: Bool = true) {
         sendKey(usage, down: true)
         sendKey(usage, down: false)
         releaseArmed()
-        feedback.impactOccurred()
+        if feedback {
+            self.feedback.impactOccurred()
+        }
     }
 
     func toggleModifier(_ usage: UInt16) {

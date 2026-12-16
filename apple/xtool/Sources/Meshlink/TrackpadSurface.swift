@@ -9,6 +9,7 @@ struct TrackpadSurface: UIViewRepresentable {
     let onClick: (UInt8) -> Void
     let onDragStart: () -> Void
     let onDragEnd: () -> Void
+    var onPinch: (CGFloat, CGPoint, CGSize, UIGestureRecognizer.State) -> Void = { _, _, _, _ in }
 
     func makeUIView(context: Context) -> TrackpadUIView {
         let view = TrackpadUIView()
@@ -17,7 +18,8 @@ struct TrackpadSurface: UIViewRepresentable {
             onScroll: onScroll,
             onClick: onClick,
             onDragStart: onDragStart,
-            onDragEnd: onDragEnd
+            onDragEnd: onDragEnd,
+            onPinch: onPinch
         )
         return view
     }
@@ -28,7 +30,8 @@ struct TrackpadSurface: UIViewRepresentable {
             onScroll: onScroll,
             onClick: onClick,
             onDragStart: onDragStart,
-            onDragEnd: onDragEnd
+            onDragEnd: onDragEnd,
+            onPinch: onPinch
         )
     }
 }
@@ -39,6 +42,9 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     private var onClick: ((UInt8) -> Void)?
     private var onDragStart: (() -> Void)?
     private var onDragEnd: (() -> Void)?
+    private var onPinch: ((CGFloat, CGPoint, CGSize, UIGestureRecognizer.State) -> Void)?
+    private var pinch: UIPinchGestureRecognizer?
+    private var pinching = false
     private var dragging = false
 
     override init(frame: CGRect) {
@@ -77,6 +83,11 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         long.numberOfTouchesRequired = 1
         long.delegate = self
         addGestureRecognizer(long)
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.delegate = self
+        addGestureRecognizer(pinch)
+        self.pinch = pinch
     }
 
     @available(*, unavailable)
@@ -89,13 +100,15 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         onScroll: @escaping (CGSize) -> Void,
         onClick: @escaping (UInt8) -> Void,
         onDragStart: @escaping () -> Void,
-        onDragEnd: @escaping () -> Void
+        onDragEnd: @escaping () -> Void,
+        onPinch: @escaping (CGFloat, CGPoint, CGSize, UIGestureRecognizer.State) -> Void = { _, _, _, _ in }
     ) {
         self.onMove = onMove
         self.onScroll = onScroll
         self.onClick = onClick
         self.onDragStart = onDragStart
         self.onDragEnd = onDragEnd
+        self.onPinch = onPinch
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -108,8 +121,21 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     @objc private func handleTwoPan(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: self)
         gesture.setTranslation(.zero, in: self)
-        guard gesture.state == .changed else { return }
+        guard gesture.state == .changed, !pinching else { return }
         onScroll?(CGSize(width: translation.x, height: translation.y))
+    }
+
+    @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began, .changed:
+            pinching = true
+        case .ended, .cancelled, .failed:
+            pinching = false
+        default:
+            break
+        }
+        onPinch?(gesture.scale, gesture.location(in: self), bounds.size, gesture.state)
+        gesture.scale = 1
     }
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
@@ -147,8 +173,9 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool {
         let pair = [gestureRecognizer, otherGestureRecognizer]
+        let hasPinch = pair.contains { $0 is UIPinchGestureRecognizer }
         let hasPan = pair.contains { $0 is UIPanGestureRecognizer }
         let hasLong = pair.contains { $0 is UILongPressGestureRecognizer }
-        return hasPan && hasLong
+        return hasPinch || (hasPan && hasLong)
     }
 }
