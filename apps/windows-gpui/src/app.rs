@@ -5,7 +5,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    AnyElement, Context, Entity, Image, ImageFormat, MouseButton, MouseMoveEvent, MouseUpEvent,
+    AnyElement, BoxShadow, Context, Entity, Image, ImageFormat, MouseButton, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, Render, Stateful, Window, WindowControlArea, div, img, linear_color_stop,
     linear_gradient, prelude::*, px, rgb, rgba, size,
 };
@@ -20,24 +20,27 @@ use crate::layout::{
 use crate::state::{AppState, LayoutSettings, LogLine, Point as DataPoint, Status};
 use crate::tray::{TrayEvent, hide_main_window, show_main_window};
 
-const BG: u32 = 0x06090F;
-const PANEL: u32 = 0x0A0E14;
-const PANEL_RAISED: u32 = 0x0F141D;
-const PANEL_SOFT: u32 = 0x0C1118;
-const HAIRLINE: u32 = 0x1A2230;
-const TEXT: u32 = 0xE6EDF3;
-const MUTED: u32 = 0x8B98A8;
-const FAINT: u32 = 0x5C6878;
+const BG: u32 = 0x06080C;
+const PLATE_TOP: u32 = 0x0E141C;
+const PLATE_BOTTOM: u32 = 0x090D12;
+const PANEL_RAISED: u32 = 0x0D121A;
+const PANEL_SOFT: u32 = 0x080C12;
+const HAIRLINE: u32 = 0x1B1F26;
+const TEXT: u32 = 0xE9EEF1;
+const MUTED: u32 = 0x8B99A4;
+const FAINT: u32 = 0x55626C;
 const ION: u32 = 0x5FE3CE;
-const VIOLET: u32 = 0xB39BFF;
-const CORAL: u32 = 0xFF7B72;
+const AMBER: u32 = 0xE8B25C;
+const CORAL: u32 = 0xF0716B;
 
-const SIDEBAR_WIDTH: f32 = 232.0;
-const INSPECTOR_WIDTH: f32 = 274.0;
-const TITLEBAR_HEIGHT: f32 = 44.0;
-const STATUSBAR_HEIGHT: f32 = 27.0;
-const CANVAS_HEADER_HEIGHT: f32 = 78.0;
-const CANVAS_PADDING: f32 = 16.0;
+const SIDEBAR_WIDTH: f32 = 238.0;
+const INSPECTOR_WIDTH: f32 = 264.0;
+const TITLEBAR_HEIGHT: f32 = 52.0;
+const STATUSBAR_HEIGHT: f32 = 30.0;
+const CANVAS_HEADER_HEIGHT: f32 = 86.0;
+const OUTER_MARGIN: f32 = 12.0;
+const CARD_GAP: f32 = 10.0;
+const CARD_RADIUS: f32 = 20.0;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 struct UiPrefs {
@@ -71,10 +74,10 @@ fn now_ms() -> u64 {
 fn short_id(value: &str) -> String {
     if value.is_empty() {
         "identity pending".to_owned()
-    } else if value.len() <= 6 {
+    } else if value.len() <= 8 {
         value.to_owned()
     } else {
-        value[value.len() - 6..].to_owned()
+        value[..8].to_owned()
     }
 }
 
@@ -128,11 +131,7 @@ fn qr_asset(link: &str) -> Option<Arc<Image>> {
 }
 
 fn dot(color: u32) -> impl IntoElement {
-    div()
-        .size(px(6.))
-        .rounded(px(3.))
-        .bg(rgb(color))
-        .flex_none()
+    div().size(px(5.)).rounded(px(3.)).bg(rgb(color)).flex_none()
 }
 
 fn status_dot(engine_present: bool, live: bool) -> impl IntoElement {
@@ -145,23 +144,33 @@ fn status_dot(engine_present: bool, live: bool) -> impl IntoElement {
     })
 }
 
+/// Uppercase micro label, matching Swift `MicroLabel` (9pt semibold, faint).
+fn micro_label(text: &'static str) -> impl IntoElement {
+    div()
+        .text_size(px(9.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(rgb(FAINT))
+        .child(text)
+}
+
 fn base_button(id: &'static str) -> Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
         .items_center()
         .justify_center()
-        .gap_1()
+        .gap(px(6.))
         .h(px(28.))
-        .px(px(11.))
-        .rounded(px(8.))
+        .px(px(12.))
+        .rounded(px(14.))
         .border_1()
-        .border_color(rgb(HAIRLINE))
-        .bg(rgb(PANEL_RAISED))
-        .text_color(rgb(TEXT))
-        .text_size(px(11.))
+        .border_color(rgba(0xFFFFFF26))
+        .bg(rgba(0x00000000))
+        .text_color(rgb(MUTED))
+        .text_size(px(10.5))
+        .font_weight(gpui::FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x18212D)).border_color(rgb(0x2A3646)))
+        .hover(|style| style.bg(rgba(0xFFFFFF0D)).text_color(rgb(TEXT)))
 }
 
 fn primary_button(id: &'static str) -> Stateful<gpui::Div> {
@@ -170,17 +179,16 @@ fn primary_button(id: &'static str) -> Stateful<gpui::Div> {
         .flex()
         .items_center()
         .justify_center()
-        .gap_1()
-        .h(px(28.))
-        .px(px(11.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(rgb(0x1F6B63))
-        .bg(rgb(0x123B3B))
-        .text_color(rgb(0xD9FFF7))
+        .gap(px(6.))
+        .h(px(32.))
+        .px(px(14.))
+        .rounded(px(16.))
+        .bg(rgb(ION))
+        .text_color(rgb(0x061210))
         .text_size(px(11.))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x184B4A)).border_color(rgb(ION)))
+        .hover(|style| style.bg(rgb(0x7CEAD8)))
 }
 
 fn quiet_button(id: &'static str) -> Stateful<gpui::Div> {
@@ -190,9 +198,9 @@ fn quiet_button(id: &'static str) -> Stateful<gpui::Div> {
         .items_center()
         .gap_1()
         .cursor_pointer()
-        .text_size(px(10.5))
+        .text_size(px(11.))
         .text_color(rgb(MUTED))
-        .hover(|style| style.text_color(rgb(ION)))
+        .hover(|style| style.text_color(rgb(TEXT)))
 }
 
 fn icon_button(id: &'static str, glyph: &'static str) -> Stateful<gpui::Div> {
@@ -201,25 +209,37 @@ fn icon_button(id: &'static str, glyph: &'static str) -> Stateful<gpui::Div> {
         .flex()
         .items_center()
         .justify_center()
-        .size(px(26.))
-        .rounded(px(7.))
-        .text_color(rgb(MUTED))
-        .text_size(px(13.))
+        .size(px(22.))
+        .rounded(px(5.))
+        .text_color(rgb(FAINT))
+        .text_size(px(12.))
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x18212D)).text_color(rgb(TEXT)))
+        .hover(|style| style.bg(rgba(0xFFFFFF0D)).text_color(rgb(TEXT)))
         .child(glyph)
 }
 
-fn section_label(text: &'static str) -> impl IntoElement {
+fn micro_label_static(text: String) -> impl IntoElement {
     div()
         .text_size(px(9.))
-        .font_weight(gpui::FontWeight::BOLD)
+        .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgb(FAINT))
         .child(text)
 }
 
+fn section_label(text: &'static str) -> impl IntoElement {
+    micro_label(text)
+}
+
 fn hairline() -> impl IntoElement {
-    div().h(px(1.)).w_full().bg(rgb(HAIRLINE))
+    div().h(px(1.)).w_full().bg(rgba(0xFFFFFF14))
+}
+
+fn floating_shadow(y: f32, blur: f32, alpha: u32) -> Vec<BoxShadow> {
+    vec![
+        BoxShadow::new(px(0.), px(y), rgba(alpha).into())
+            .blur_radius(px(blur))
+            .spread_radius(px(0.)),
+    ]
 }
 
 fn info_row(label: &str, value: &str, mono: bool) -> impl IntoElement {
@@ -229,13 +249,96 @@ fn info_row(label: &str, value: &str, mono: bool) -> impl IntoElement {
         .items_center()
         .justify_between()
         .gap_2()
-        .child(div().text_color(rgb(FAINT)).child(label.to_owned()))
+        .child(div().text_size(px(10.5)).text_color(rgb(FAINT)).child(label.to_owned()))
         .child(
             div()
+                .text_size(px(10.5))
                 .text_color(rgb(TEXT))
                 .when(mono, |this| this.font_family("Consolas"))
                 .child(value.to_owned()),
         )
+}
+
+fn platform_icon(platform: &str, color: u32) -> AnyElement {
+    let stroke = rgb(color);
+    match platform {
+        "mac" => div()
+            .w(px(17.))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(14.))
+                    .h(px(9.))
+                    .rounded(px(1.5))
+                    .border_1()
+                    .border_color(stroke),
+            )
+            .child(div().w(px(18.)).h(px(1.5)).rounded(px(1.)).bg(stroke).mt(px(1.)))
+            .into_any_element(),
+        "iphone" => div()
+            .w(px(17.))
+            .flex_none()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(8.))
+                    .h(px(14.))
+                    .rounded(px(2.5))
+                    .border_1()
+                    .border_color(stroke),
+            )
+            .into_any_element(),
+        "ipad" => div()
+            .w(px(17.))
+            .flex_none()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(11.))
+                    .h(px(15.))
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(stroke),
+            )
+            .into_any_element(),
+        _ => div()
+            .w(px(17.))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .items_center()
+            .child(
+                div()
+                    .w(px(14.))
+                    .h(px(9.))
+                    .rounded(px(1.5))
+                    .border_1()
+                    .border_color(stroke),
+            )
+            .child(div().w(px(5.)).h(px(1.5)).bg(stroke))
+            .child(div().w(px(9.)).h(px(1.)).bg(stroke))
+            .into_any_element(),
+    }
+}
+
+fn toggle_switch(on: bool) -> impl IntoElement {
+    div()
+        .w(px(28.))
+        .h(px(16.))
+        .rounded(px(8.))
+        .bg(if on { rgb(ION) } else { rgba(0xFFFFFF1F) })
+        .flex()
+        .items_center()
+        .when(on, |this| this.justify_end())
+        .when(!on, |this| this.justify_start())
+        .px(px(2.))
+        .child(div().size(px(12.)).rounded(px(6.)).bg(rgb(if on { 0xE9FFFB } else { 0xC8D0D8 })))
 }
 
 #[derive(Clone)]
@@ -271,6 +374,7 @@ pub struct AppView {
     copied_at: Option<Instant>,
     confirmed: bool,
     brand_image: Arc<Image>,
+    starfield_image: Arc<Image>,
 }
 
 impl AppView {
@@ -287,6 +391,7 @@ impl AppView {
         let link_input = cx.new(|cx| TextInput::new("meshlink://pair?v=1&h=...", cx));
         let file_input = cx.new(|cx| TextInput::new("C:\\path\\to\\file.zip", cx));
         let brand_image = image_asset(include_bytes!("../assets/brand.png"), 0x4252_414E_4400_0001);
+        let starfield_image = crate::background::starfield_asset();
 
         window.on_window_should_close(cx, |_window, _cx| {
             hide_main_window();
@@ -321,6 +426,7 @@ impl AppView {
             copied_at: None,
             confirmed: false,
             brand_image,
+            starfield_image,
         }
     }
 
@@ -651,86 +757,107 @@ impl AppView {
             .items_center()
             .h(px(TITLEBAR_HEIGHT))
             .w_full()
-            .bg(rgb(PANEL))
-            .border_b_1()
-            .border_color(rgb(HAIRLINE))
+            .flex_none()
+            .rounded(px(18.))
+            .border_1()
+            .border_color(rgba(0xFFFFFF14))
+            .bg(rgba(0x0A0E14F2))
+            .shadow(floating_shadow(5., 18., 0x0000004D))
+            .pl(px(16.))
+            .pr(px(10.))
             .child(
                 div()
                     .window_control_area(WindowControlArea::Drag)
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(11.))
                     .h_full()
-                    .pl(px(14.))
-                    .pr(px(12.))
-                    .child(img(self.brand_image.clone()).size(px(22.)))
+                    .pr(px(14.))
+                    .child(
+                        img(self.brand_image.clone())
+                            .size(px(24.))
+                            .rounded(px(6.))
+                            .border_1()
+                            .border_color(rgba(0xFFFFFF14)),
+                    )
                     .child(
                         div()
-                            .text_size(px(15.))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .font_family("Georgia")
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_size(px(19.))
+                            .text_color(rgb(TEXT))
                             .child("meshlink"),
                     ),
             )
-            .child(
-                div()
-                    .window_control_area(WindowControlArea::Drag)
-                    .flex_1()
-                    .h_full(),
-            )
+            .child(div().window_control_area(WindowControlArea::Drag).flex_1().h_full())
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .pr(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .h(px(24.))
-                            .px(px(10.))
-                            .rounded(px(12.))
-                            .border_1()
-                            .border_color(rgb(HAIRLINE))
-                            .bg(rgb(PANEL_SOFT))
-                            .text_size(px(10.5))
-                            .child(status_dot(engine_present, target_live))
-                            .child(div().text_color(rgb(TEXT)).child(self.status.name.clone()))
-                            .child(
-                                div()
-                                    .text_size(px(9.))
-                                    .text_color(rgb(FAINT))
-                                    .child(short_id(&self.status.device_id)),
-                            ),
-                    )
+                    .gap(px(10.))
                     .child(
                         base_button("title-pair")
-                            .h(px(24.))
-                            .px(px(10.))
-                            .rounded(px(12.))
+                            .h(px(28.))
+                            .px(px(11.))
+                            .rounded(px(14.))
                             .child("+  Pair")
                             .on_click(cx.listener(|this, _: &gpui::ClickEvent, _window, cx| {
                                 this.open_pairing(cx);
                             })),
                     )
-                    .child(icon_button("win-min", "–").on_click(cx.listener(
-                        |_this, _: &gpui::ClickEvent, window, _cx| {
-                            window.minimize_window();
-                        },
-                    )))
-                    .child(icon_button("win-max", "□").on_click(cx.listener(
-                        |_this, _: &gpui::ClickEvent, window, _cx| {
-                            window.zoom_window();
-                        },
-                    )))
-                    .child(icon_button("win-close", "×").on_click(cx.listener(
-                        |_this, _: &gpui::ClickEvent, _window, _cx| {
-                            hide_main_window();
-                        },
-                    ))),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.))
+                            .h(px(28.))
+                            .px(px(11.))
+                            .rounded(px(14.))
+                            .border_1()
+                            .border_color(rgba(0xFFFFFF14))
+                            .child(status_dot(engine_present, target_live))
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(rgb(MUTED))
+                                    .child("This PC"),
+                            )
+                            .child(
+                                div()
+                                    .font_family("Consolas")
+                                    .text_size(px(9.))
+                                    .text_color(rgb(FAINT))
+                                    .child(if self.status.device_id.is_empty() {
+                                        "identity".to_owned()
+                                    } else {
+                                        self.status.device_id[..self.status.device_id.len().min(8)].to_owned()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        icon_button("win-min", "–").on_click(cx.listener(
+                            |_this, _: &gpui::ClickEvent, window, _cx| {
+                                window.minimize_window();
+                            },
+                        )),
+                    )
+                    .child(
+                        icon_button("win-max", "□").on_click(cx.listener(
+                            |_this, _: &gpui::ClickEvent, window, _cx| {
+                                window.zoom_window();
+                            },
+                        )),
+                    )
+                    .child(
+                        icon_button("win-close", "×").on_click(cx.listener(
+                            |_this, _: &gpui::ClickEvent, _window, _cx| {
+                                hide_main_window();
+                            },
+                        )),
+                    ),
             )
     }
 
@@ -747,91 +874,97 @@ impl AppView {
             .h_full()
             .flex()
             .flex_col()
-            .bg(rgb(PANEL_SOFT))
-            .px(px(14.))
-            .py(px(14.))
+            .rounded(px(CARD_RADIUS))
+            .border_1()
+            .border_color(rgba(0xFFFFFF14))
+            .bg(rgba(0x0A0E14F5))
+            .shadow(floating_shadow(10., 28., 0x00000059))
             .overflow_hidden();
 
-        sidebar =
-            sidebar
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(section_label("THIS PC"))
-                        .child(icon_button("collapse-left", "◧").size(px(22.)).on_click(
-                            cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                                this.toggle_left(cx);
+        sidebar = sidebar
+            .child(
+                div()
+                    .px(px(20.))
+                    .pt(px(24.))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(micro_label("THIS PC"))
+                            .child(
+                                icon_button("collapse-left", "◧")
+                                    .size(px(20.))
+                                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
+                                        this.toggle_left(cx);
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .mt(px(5.))
+                            .font_family("Georgia")
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_size(px(20.))
+                            .text_color(rgb(TEXT))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .child(self.status.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(11.))
+                            .text_color(rgb(MUTED))
+                            .child(status_dot(engine_present, target_live))
+                            .child(if !engine_present {
+                                "Engine missing"
+                            } else if target_live {
+                                "Target live"
+                            } else {
+                                "Target stopped"
                             }),
-                        )),
-                )
-                .child(
-                    div()
-                        .mt(px(1.))
-                        .text_size(px(19.))
-                        .font_weight(gpui::FontWeight::BOLD)
-                        .child(self.status.name.clone()),
-                )
-                .child(
-                    div()
-                        .mt(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_size(px(11.))
-                        .text_color(rgb(MUTED))
-                        .child(status_dot(engine_present, target_live))
-                        .child(if !engine_present {
-                            "Engine missing"
-                        } else if target_live {
-                            "Target live"
-                        } else {
-                            "Target stopped"
-                        }),
-                )
-                .child(
-                    div()
-                        .mt(px(5.))
-                        .child(
-                            quiet_button("toggle-target")
-                                .child(if target_live {
-                                    "Stop target"
-                                } else {
-                                    "Start target"
-                                })
-                                .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                                    if this.status.target_running {
-                                        this.stop_target();
-                                    } else {
-                                        this.start_target(cx);
-                                    }
-                                })),
-                        )
-                        .child(
-                            div()
-                                .mt(px(3.))
-                                .text_size(px(9.5))
-                                .text_color(rgb(FAINT))
-                                .child(if self.status.device_id.is_empty() {
-                                    "identity appears after the target starts".to_owned()
-                                } else {
-                                    short_id(&self.status.device_id)
-                                }),
-                        ),
-                )
-                .child(div().my(px(12.)).child(hairline()))
-                .child(section_label("SCREENS"));
+                    )
+                    .child(
+                        div()
+                            .mt(px(6.))
+                            .font_family("Consolas")
+                            .text_size(px(9.))
+                            .text_color(rgb(FAINT))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .child(if self.status.device_id.is_empty() {
+                                "identity appears after the target starts".to_owned()
+                            } else {
+                                self.status.device_id.clone()
+                            }),
+                    ),
+            )
+            .child(
+                div()
+                    .mx(px(20.))
+                    .my(px(20.))
+                    .child(hairline()),
+            )
+            .child(div().px(px(20.)).child(micro_label("DEVICES")));
 
-        let mut screen_list = div().flex().flex_col().gap(px(2.)).mt(px(6.));
+        let mut screen_list = div().flex().flex_col().gap(px(2.)).mt(px(8.)).px(px(10.));
         for (index, plate) in plates.iter().enumerate() {
             let is_selected = self.selected_id.as_deref() == Some(plate.id.as_str());
             let id = plate.id.clone();
-            let meta = if plate.kind == "mac" {
-                if plate.online { "online" } else { "paired" }.to_owned()
+            let icon_color = if is_selected { ION } else { MUTED };
+            let trailing = if plate.kind == "mac" {
+                if plate.online { "online" } else { "idle" }
+            } else if plate.online {
+                "online"
             } else {
-                plate.detail.clone()
+                "idle"
             };
             screen_list = screen_list.child(
                 div()
@@ -839,13 +972,13 @@ impl AppView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
-                    .h(px(31.))
-                    .px(px(8.))
+                    .gap(px(10.))
+                    .h(px(33.))
+                    .px(px(10.))
                     .rounded(px(7.))
                     .cursor_pointer()
-                    .when(is_selected, |this| this.bg(rgb(0x131C27)))
-                    .hover(|style| style.bg(rgb(0x111923)))
+                    .when(is_selected, |this| this.bg(rgba(0xFFFFFF0D)))
+                    .hover(|style| style.bg(rgba(0xFFFFFF0A)))
                     .on_click(cx.listener({
                         let id = id.clone();
                         move |this, _: &gpui::ClickEvent, _w, cx| {
@@ -854,22 +987,24 @@ impl AppView {
                             cx.notify();
                         }
                     }))
-                    .child(dot(if plate.kind == "mac" { VIOLET } else { ION }))
+                    .child(platform_icon(&plate.platform, icon_color))
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(11.5))
+                            .text_size(px(12.5))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(rgb(TEXT))
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .child(plate.name.clone()),
                     )
-                    .child(div().text_size(px(9.5)).text_color(rgb(FAINT)).child(meta)),
+                    .child(div().text_size(px(9.5)).text_color(rgb(FAINT)).child(trailing)),
             );
         }
         if plates.is_empty() {
             screen_list = screen_list.child(
                 div()
+                    .px(px(10.))
                     .text_size(px(10.5))
                     .text_color(rgb(FAINT))
                     .child("No displays reported."),
@@ -877,13 +1012,6 @@ impl AppView {
         }
         sidebar = sidebar.child(screen_list);
 
-        sidebar = sidebar.child(
-            div()
-                .mt(px(14.))
-                .flex()
-                .flex_col()
-                .child(section_label("PAIRED")),
-        );
         let paired_peers: Vec<_> = self
             .status
             .peers
@@ -895,164 +1023,109 @@ impl AppView {
                     .is_none_or(|mac| mac.device_id != peer.device_id)
             })
             .collect();
-        let mut paired_list = div().flex().flex_col().gap(px(2.)).mt(px(6.));
-        if let Some(mac) = &self.status.mac {
-            if !plates.iter().any(|plate| plate.kind == "mac") {
+        if !paired_peers.is_empty() {
+            sidebar = sidebar.child(
+                div()
+                    .px(px(20.))
+                    .mt(px(24.))
+                    .child(micro_label("PAIRED")),
+            );
+            let mut paired_list = div().flex().flex_col().gap(px(2.)).mt(px(8.)).px(px(10.));
+            for (index, peer) in paired_peers.iter().enumerate() {
                 paired_list = paired_list.child(
                     div()
+                        .id(("peer-row", index))
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .h(px(30.))
-                        .px(px(8.))
-                        .child(dot(VIOLET))
-                        .child(div().flex_1().text_size(px(11.5)).child(mac.name.clone()))
+                        .gap(px(10.))
+                        .h(px(33.))
+                        .px(px(10.))
+                        .child(platform_icon(
+                            &peer.platform,
+                            if peer.online { ION } else { MUTED },
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(12.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgb(TEXT))
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .child(peer.name.clone()),
+                        )
                         .child(
                             div()
                                 .text_size(px(9.5))
                                 .text_color(rgb(FAINT))
-                                .child(if mac.online { "online" } else { "paired" }),
+                                .child(if peer.online { "online" } else { "paired" }),
                         ),
                 );
             }
-        }
-        for peer in &paired_peers {
-            paired_list = paired_list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .h(px(30.))
-                    .px(px(8.))
-                    .child(dot(VIOLET))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(11.5))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .child(peer.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(9.5))
-                            .text_color(rgb(FAINT))
-                            .child(if peer.online { "online" } else { "paired" }),
-                    ),
-            );
-        }
-        if self.status.mac.is_none() && paired_peers.is_empty() {
-            paired_list = paired_list.child(
-                div()
-                    .text_size(px(10.5))
-                    .text_color(rgb(FAINT))
-                    .child("No paired devices."),
-            );
-        }
-        sidebar = sidebar.child(paired_list).child(
-            div().mt(px(8.)).child(
-                quiet_button("sidebar-pair")
-                    .child("+  Pair a device")
-                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                        this.open_pairing(cx);
-                    })),
-            ),
-        );
-
-        if self
-            .status
-            .mac
-            .as_ref()
-            .is_some_and(|mac| mac.kind == "target")
-        {
-            sidebar = sidebar
-                .child(div().my(px(12.)).child(hairline()))
-                .child(section_label("EDGE CONTROL"))
-                .child(
-                    div()
-                        .mt(px(6.))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_size(px(11.))
-                        .text_color(rgb(MUTED))
-                        .child(dot(if self.status.edge_running { ION } else { FAINT }))
-                        .child(if self.status.edge_running {
-                            "Edge live"
-                        } else {
-                            "Waiting for Mac…"
-                        }),
-                );
+            sidebar = sidebar.child(paired_list);
         }
 
         sidebar = sidebar
-            .child(div().my(px(12.)).child(hairline()))
-            .child(section_label("STARTUP"))
+            .child(div().flex_1().min_h(px(12.)))
             .child(
                 div()
-                    .id("startup-toggle")
-                    .mt(px(6.))
+                    .px(px(20.))
+                    .pb(px(14.))
                     .flex()
-                    .items_center()
-                    .gap_2()
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                        let next = !this.status.launch_at_login;
-                        match crate::startup::set_enabled(next) {
-                            Ok(()) => {
-                                this.status.launch_at_login = next;
-                                cx.notify();
-                            }
-                            Err(error) => this.set_notice(error, cx),
-                        }
-                    }))
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(micro_label("STARTUP"))
                     .child(
                         div()
-                            .size(px(14.))
-                            .rounded(px(4.))
-                            .border_1()
-                            .border_color(if self.status.launch_at_login {
-                                rgb(ION)
-                            } else {
-                                rgb(0x374352)
-                            })
-                            .bg(if self.status.launch_at_login {
-                                rgb(0x1C5B55)
-                            } else {
-                                rgb(PANEL)
-                            })
+                            .id("startup-toggle")
                             .flex()
                             .items_center()
-                            .justify_center()
-                            .text_size(px(9.))
-                            .text_color(rgb(TEXT))
-                            .when(self.status.launch_at_login, |this| this.child("✓")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(MUTED))
-                            .child("Launch at login"),
+                            .gap(px(8.))
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
+                                let next = !this.status.launch_at_login;
+                                match crate::startup::set_enabled(next) {
+                                    Ok(()) => {
+                                        this.status.launch_at_login = next;
+                                        cx.notify();
+                                    }
+                                    Err(error) => this.set_notice(error, cx),
+                                }
+                            }))
+                            .child(toggle_switch(self.status.launch_at_login))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(rgb(MUTED))
+                                    .child("Launch at login"),
+                            ),
                     ),
             )
-            .child(div().flex_1())
-            .child(section_label("ENGINE"))
             .child(
                 div()
-                    .mt(px(4.))
-                    .text_size(px(10.5))
-                    .text_color(rgb(if engine_present { MUTED } else { CORAL }))
-                    .child(if engine_present {
-                        "meshlinkd ready"
-                    } else {
-                        "meshlinkd missing"
-                    }),
-            )
-            .child(
-                div()
-                    .text_size(px(9.5))
-                    .text_color(rgb(FAINT))
-                    .child(format!("Windows shell · GPUI · v{}", self.status.version)),
+                    .px(px(20.))
+                    .pb(px(18.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(micro_label("ENGINE"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_size(px(11.))
+                            .text_color(rgb(MUTED))
+                            .child(dot(if engine_present { ION } else { CORAL }))
+                            .child("meshlinkd")
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_size(px(9.5))
+                                    .text_color(rgb(FAINT))
+                                    .child(if engine_present { "ready" } else { "missing" }),
+                            ),
+                    ),
             );
 
         sidebar
@@ -1071,9 +1144,13 @@ impl AppView {
             .h_full()
             .flex()
             .flex_col()
-            .bg(rgb(PANEL_SOFT))
-            .px(px(16.))
-            .py(px(14.))
+            .rounded(px(CARD_RADIUS))
+            .border_1()
+            .border_color(rgba(0xFFFFFF14))
+            .bg(rgba(0x0A0E14F5))
+            .shadow(floating_shadow(10., 28., 0x00000059))
+            .px(px(22.))
+            .pt(px(24.))
             .overflow_hidden();
 
         inspector = inspector.child(
@@ -1082,10 +1159,10 @@ impl AppView {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(section_label("SCREEN"))
+                .child(micro_label("SCREEN"))
                 .child(
                     icon_button("collapse-right", "◨")
-                        .size(px(22.))
+                        .size(px(20.))
                         .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                             this.toggle_right(cx);
                         })),
@@ -1095,21 +1172,13 @@ impl AppView {
         let Some(selected) = selected else {
             return inspector.child(
                 div()
-                    .mt(px(6.))
-                    .text_size(px(11.))
+                    .mt(px(8.))
+                    .text_size(px(12.))
                     .text_color(rgb(MUTED))
                     .child("Select a screen."),
             );
         };
 
-        let monitor = if selected.kind == "monitor" {
-            self.status
-                .monitors
-                .iter()
-                .find(|monitor| layout::monitor_plate_id(&monitor.id) == selected.id)
-        } else {
-            None
-        };
         let is_mac = selected.kind == "mac";
         let mac_target = is_mac
             && self
@@ -1121,176 +1190,151 @@ impl AppView {
         inspector = inspector
             .child(
                 div()
-                    .mt(px(2.))
-                    .text_size(px(20.))
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .mt(px(7.))
+                    .font_family("Georgia")
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_size(px(21.))
+                    .text_color(rgb(TEXT))
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .child(selected.name.clone()),
             )
             .child(
                 div()
-                    .mt(px(3.))
+                    .mt(px(5.))
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .text_size(px(9.5))
-                    .text_color(rgb(MUTED))
-                    .child(platform_label(&selected.platform).to_uppercase())
-                    .child("·")
-                    .child(selected.detail.clone()),
-            )
-            .child(div().my(px(12.)).child(hairline()));
-
-        if let Some(monitor) = monitor {
-            inspector = inspector.child(section_label("PANEL")).child(
-                div()
-                    .mt(px(6.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .text_size(px(10.5))
-                    .child(info_row("Resolution", &selected.detail, true))
-                    .child(info_row(
-                        "Position",
-                        &format!("{}, {}", monitor.x, monitor.y),
-                        true,
-                    ))
-                    .child(info_row(
-                        "Scale",
-                        &format!("{}%", (monitor.scale * 100.0).round()),
-                        true,
-                    ))
-                    .child(info_row(
-                        "Role",
-                        if monitor.primary {
-                            "Primary"
-                        } else {
-                            "Extended"
-                        },
-                        false,
-                    )),
-            );
-        }
-
-        if is_mac {
-            if let Some(mac) = &self.status.mac {
-                inspector = inspector.child(section_label("ROLE")).child(
-                    div()
-                        .mt(px(6.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .text_size(px(10.5))
-                        .child(info_row(
-                            "Mode",
-                            if mac.kind == "target" {
-                                "This PC controls the Mac"
+                    .gap(px(7.))
+                    .child(micro_label_static(platform_label(&selected.platform).to_uppercase()))
+                    .child(div().text_size(px(9.5)).text_color(rgb(FAINT)).child("·"))
+                    .child(
+                        div()
+                            .font_family("Consolas")
+                            .text_size(px(9.5))
+                            .text_color(rgb(FAINT))
+                            .child(if is_mac {
+                                format!(
+                                    "{} × {}",
+                                    self.layout.mac_width, self.layout.mac_height
+                                )
                             } else {
-                                "The Mac controls this PC"
-                            },
-                            false,
-                        ))
-                        .when_some(mac.address.clone(), |this, address| {
-                            this.child(info_row("Target", &address, true))
-                        })
-                        .child(info_row(
-                            "State",
-                            if selected.online { "online" } else { "paired" },
-                            false,
-                        )),
-                );
-            }
-        }
+                                self.status
+                                    .monitors
+                                    .iter()
+                                    .find(|monitor| {
+                                        layout::monitor_plate_id(&monitor.id) == selected.id
+                                    })
+                                    .map(|monitor| format!("{} × {}", monitor.width, monitor.height))
+                                    .unwrap_or_else(|| selected.detail.clone())
+                            }),
+                    ),
+            )
+            .child(div().my(px(20.)).child(hairline()));
 
-        inspector = inspector.child(div().my(px(12.)).child(hairline()));
-        inspector = inspector.child(section_label("BRIDGE"));
+        // Bridge
+        inspector = inspector.child(micro_label("BRIDGE"));
         let selected_bridges: Vec<&Bridge> = bridges
             .iter()
             .filter(|bridge| bridge.a_id == selected.id || bridge.b_id == selected.id)
             .collect();
-        if selected_bridges.is_empty() {
+        if let Some(bridge) = selected_bridges.first() {
+            let neighbor_id = if bridge.a_id == selected.id {
+                &bridge.b_id
+            } else {
+                &bridge.a_id
+            };
+            if let Some(neighbor) = plates.iter().find(|plate| &plate.id == neighbor_id) {
+                let facing = if bridge.vertical {
+                    if selected.x < neighbor.x { "Right edge" } else { "Left edge" }
+                } else if selected.y < neighbor.y {
+                    "Bottom edge"
+                } else {
+                    "Top edge"
+                };
+                inspector = inspector.child(
+                    div()
+                        .mt(px(9.))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgb(ION))
+                                .child(facing),
+                        )
+                        .child(div().text_size(px(11.5)).text_color(rgb(FAINT)).child("to"))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgb(TEXT))
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .child(neighbor.name.clone()),
+                        ),
+                );
+            }
+        } else {
             inspector = inspector.child(
                 div()
-                    .mt(px(6.))
-                    .text_size(px(10.5))
+                    .mt(px(9.))
+                    .text_size(px(11.5))
                     .text_color(rgb(MUTED))
-                    .child(if is_mac {
-                        "No bridge. Dock the Mac against a PC screen edge."
-                    } else {
-                        "No bridge. Drag this screen against the Mac."
-                    }),
+                    .line_height(px(17.))
+                    .child("No bridge. Dock this screen against another edge."),
             );
-        } else {
-            let mut bridge_box = div()
-                .mt(px(6.))
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .text_size(px(10.5));
-            for bridge in selected_bridges {
-                let neighbor_id = if bridge.a_id == selected.id {
-                    &bridge.b_id
-                } else {
-                    &bridge.a_id
-                };
-                if let Some(neighbor) = plates.iter().find(|plate| &plate.id == neighbor_id) {
-                    let edge = if bridge.vertical {
-                        if selected.x < neighbor.x {
-                            "Right edge"
-                        } else {
-                            "Left edge"
-                        }
-                    } else if selected.y < neighbor.y {
-                        "Bottom edge"
-                    } else {
-                        "Top edge"
-                    };
-                    bridge_box = bridge_box.child(info_row(edge, &neighbor.name, false));
-                }
-            }
-            inspector = inspector.child(bridge_box);
         }
 
         if mac_target {
+            let mac_address = self.status.mac.as_ref().and_then(|mac| mac.address.clone());
             inspector = inspector
-                .child(div().my(px(12.)).child(hairline()))
-                .child(section_label("EDGE CONTROL"))
+                .child(div().my(px(20.)).child(hairline()))
+                .child(micro_label("EDGE"))
                 .child(
                     div()
-                        .mt(px(6.))
+                        .mt(px(9.))
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .text_size(px(10.5))
-                        .text_color(rgb(MUTED))
+                        .gap(px(7.))
                         .child(dot(if self.status.edge_running { ION } else { FAINT }))
                         .child(if self.status.edge_running {
-                            format!("Edge live on the {} edge", self.status.edge_side)
+                            div()
+                                .text_size(px(11.5))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(rgb(TEXT))
+                                .child(format!("Edge live on the {} edge", self.status.edge_side))
                         } else {
-                            "Waiting for the Mac…".to_owned()
+                            div()
+                                .text_size(px(11.))
+                                .text_color(rgb(MUTED))
+                                .child("Waiting for the Mac…")
                         }),
                 )
-                .child(div().my(px(12.)).child(hairline()))
-                .child(section_label("FILES"))
+                .child(div().my(px(20.)).child(hairline()))
+                .child(micro_label("FILES"))
                 .child(
                     div()
-                        .mt(px(6.))
+                        .mt(px(9.))
                         .w_full()
                         .h(px(32.))
-                        .px(px(9.))
+                        .px(px(10.))
                         .flex()
                         .items_center()
-                        .rounded(px(8.))
+                        .rounded(px(16.))
                         .border_1()
-                        .border_color(rgb(HAIRLINE))
-                        .bg(rgb(PANEL))
+                        .border_color(rgba(0xFFFFFF14))
+                        .bg(rgba(0xFFFFFF05))
                         .text_color(rgb(TEXT))
                         .child(self.file_input.clone()),
                 )
                 .child(
-                    div().mt(px(7.)).child(
+                    div().mt(px(9.)).child(
                         base_button("send-file")
+                            .h(px(30.))
+                            .w_full()
+                            .rounded(px(15.))
                             .when(!self.status.edge_running, |this| this.opacity(0.45))
                             .child("Send file")
                             .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| {
@@ -1302,31 +1346,72 @@ impl AppView {
                 )
                 .child(
                     div()
-                        .mt(px(6.))
-                        .text_size(px(9.5))
+                        .mt(px(7.))
+                        .text_size(px(10.))
                         .text_color(rgb(FAINT))
                         .child("The Mac writes received files to Downloads/meshlink."),
+                )
+                .child(div().my(px(20.)).child(hairline()))
+                .child(micro_label("SCREEN"))
+                .child(
+                    div().mt(px(9.)).child(
+                        base_button("show-screen")
+                            .h(px(30.))
+                            .w_full()
+                            .rounded(px(15.))
+                            .child("Show screen")
+                            .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
+                                this.set_notice("Screen view is not wired into the GPUI shell yet.", cx);
+                            })),
+                    ),
                 );
+            if let Some(address) = mac_address {
+                inspector = inspector
+                    .child(div().my(px(20.)).child(hairline()))
+                    .child(micro_label("TARGET"))
+                    .child(
+                        div()
+                            .mt(px(7.))
+                            .font_family("Consolas")
+                            .text_size(px(9.))
+                            .text_color(rgb(MUTED))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .child(address),
+                    );
+            }
         }
 
         if is_mac {
             if let Some(mac) = &self.status.mac {
+                if !mac_target {
+                    inspector = inspector
+                        .child(div().my(px(20.)).child(hairline()))
+                        .child(micro_label("ROLE"))
+                        .child(
+                            div()
+                                .mt(px(9.))
+                                .text_size(px(11.5))
+                                .text_color(rgb(MUTED))
+                                .line_height(px(17.))
+                                .child("The Mac controls this PC. Edge capture runs on the Mac."),
+                        );
+                }
                 let device_id = mac.device_id.clone();
                 inspector = inspector
-                    .child(div().flex_1())
+                    .child(div().flex_1().min_h(px(16.)))
                     .child(hairline())
-                    .child(section_label("IDENTITY"))
+                    .child(div().mt(px(20.)).child(micro_label("IDENTITY")))
                     .child(
                         div()
-                            .mt(px(5.))
+                            .mt(px(7.))
+                            .font_family("Consolas")
                             .text_size(px(9.5))
                             .text_color(rgb(MUTED))
-                            .child(group_id(
-                                &mac.device_id.chars().take(16).collect::<String>(),
-                            )),
+                            .child(group_id(&mac.device_id.chars().take(16).collect::<String>())),
                     )
                     .child(
-                        div().mt(px(7.)).child(
+                        div().mt(px(9.)).child(
                             quiet_button("forget-mac")
                                 .when(self.forget_armed, |this| this.text_color(rgb(CORAL)))
                                 .child(if self.forget_armed {
@@ -1334,16 +1419,14 @@ impl AppView {
                                 } else {
                                     "Forget this Mac"
                                 })
-                                .on_click(cx.listener(
-                                    move |this, _: &gpui::ClickEvent, _w, cx| {
-                                        if this.forget_armed {
-                                            this.unpair(&device_id, cx);
-                                        } else {
-                                            this.forget_armed = true;
-                                            cx.notify();
-                                        }
-                                    },
-                                )),
+                                .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _w, cx| {
+                                    if this.forget_armed {
+                                        this.unpair(&device_id, cx);
+                                    } else {
+                                        this.forget_armed = true;
+                                        cx.notify();
+                                    }
+                                })),
                         ),
                     );
             }
@@ -1369,14 +1452,6 @@ impl AppView {
             .flex_1()
             .min_h(px(120.))
             .w_full()
-            .rounded(px(14.))
-            .border_1()
-            .border_color(rgb(0x121A25))
-            .bg(linear_gradient(
-                145.,
-                linear_color_stop(rgb(0x0C121B), 0.),
-                linear_color_stop(rgb(0x111524), 1.),
-            ))
             .overflow_hidden()
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
                 let Some(drag) = this.drag.clone() else {
@@ -1433,44 +1508,8 @@ impl AppView {
                 }),
             );
 
-        for bridge in bridges {
-            let (sx, sy) = to_screen(bridge.start_x, bridge.start_y);
-            let (ex, ey) = to_screen(bridge.end_x, bridge.end_y);
-            if bridge.vertical {
-                let top = sy.min(ey);
-                let height = (sy - ey).abs().max(2.0);
-                canvas_view = canvas_view.child(
-                    div()
-                        .absolute()
-                        .left(px(sx - 1.0))
-                        .top(px(top))
-                        .w(px(2.))
-                        .h(px(height))
-                        .bg(linear_gradient(
-                            180.,
-                            linear_color_stop(rgb(0x1E6A63), 0.0),
-                            linear_color_stop(rgb(ION), 1.0),
-                        )),
-                );
-            } else {
-                let left = sx.min(ex);
-                let width = (sx - ex).abs().max(2.0);
-                canvas_view = canvas_view.child(
-                    div()
-                        .absolute()
-                        .left(px(left))
-                        .top(px(sy - 1.0))
-                        .w(px(width))
-                        .h(px(2.))
-                        .bg(linear_gradient(
-                            90.,
-                            linear_color_stop(rgb(0x1E6A63), 0.0),
-                            linear_color_stop(rgb(ION), 1.0),
-                        )),
-                );
-            }
-        }
-
+        // Plates, matching the Swift PlateView: rounded module, gradient body,
+        // top highlight, floating shadow, serif title and bottom metadata line.
         for (index, plate) in plates.iter().enumerate() {
             let (px_x, px_y) = to_screen(plate.x, plate.y);
             let plate_w = (plate.width * scale) as f32;
@@ -1481,6 +1520,18 @@ impl AppView {
             let id_for_down = plate.id.clone();
             let base_x = plate.x;
             let base_y = plate.y;
+            let mut shadow = vec![
+                BoxShadow::new(px(0.), px(9.), rgba(0x00000052).into())
+                    .blur_radius(px(15.))
+                    .spread_radius(px(0.)),
+            ];
+            if is_selected {
+                shadow.push(
+                    BoxShadow::new(px(0.), px(0.), rgba(0x5FE3CE1F).into())
+                        .blur_radius(px(22.))
+                        .spread_radius(px(0.)),
+                );
+            }
             let mut plate_el = div()
                 .id(("plate", index))
                 .absolute()
@@ -1488,22 +1539,22 @@ impl AppView {
                 .top(px(px_y))
                 .w(px(plate_w.max(48.0)))
                 .h(px(plate_h.max(36.0)))
-                .rounded(px(10.))
+                .rounded(px(16.))
                 .border_1()
-                .border_color(rgb(if is_selected {
-                    ION
-                } else if is_mac {
-                    0x35405A
+                .border_color(if is_selected {
+                    rgba(0x5FE3CED9)
                 } else {
-                    0x202B38
-                }))
+                    rgba(0xFFFFFF14)
+                })
                 .bg(linear_gradient(
-                    145.,
-                    linear_color_stop(rgb(if is_mac { 0x151825 } else { 0x131C27 }), 0.),
-                    linear_color_stop(rgb(if is_mac { 0x0B1020 } else { 0x0B1119 }), 1.),
+                    180.,
+                    linear_color_stop(rgb(PLATE_TOP), 0.),
+                    linear_color_stop(rgb(PLATE_BOTTOM), 1.),
                 ))
+                .shadow(shadow)
                 .cursor_move()
                 .overflow_hidden()
+                .when(!plate.online, |this| this.opacity(0.55))
                 .on_click(cx.listener({
                     let id = id_for_click.clone();
                     move |this, _: &gpui::ClickEvent, _w, cx| {
@@ -1532,111 +1583,209 @@ impl AppView {
 
             plate_el = plate_el.child(
                 div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .px(px(9.))
-                    .pt(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .px(px(5.))
-                                    .py(px(1.))
-                                    .rounded(px(3.))
-                                    .bg(rgb(if is_mac { 0x2A214D } else { 0x123B3B }))
-                                    .text_size(px(8.))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(if is_mac { VIOLET } else { ION }))
-                                    .child(if is_mac { "MAC" } else { "WIN" }),
-                            )
-                            .when(is_selected, |this| {
-                                this.child(div().text_size(px(8.)).text_color(rgb(ION)).child("●"))
-                            }),
-                    )
-                    .child(dot(if plate.online { ION } else { FAINT })),
+                    .absolute()
+                    .left(px(14.))
+                    .right(px(14.))
+                    .top(px(1.))
+                    .h(px(1.))
+                    .bg(linear_gradient(
+                        90.,
+                        linear_color_stop(rgba(0xFFFFFF29), 0.0),
+                        linear_color_stop(rgba(0xFFFFFF00), 1.0),
+                    )),
             );
 
-            if plate_h > 92.0 {
-                plate_el = plate_el
-                    .child(
-                        div()
-                            .px(px(10.))
-                            .mt(px(12.))
-                            .text_size(px(15.))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .child(plate.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .px(px(10.))
-                            .mt(px(3.))
-                            .text_size(px(9.5))
-                            .text_color(rgb(MUTED))
-                            .child(if is_mac {
-                                plate
-                                    .address
-                                    .clone()
-                                    .unwrap_or_else(|| plate.detail.clone())
-                            } else {
-                                plate.detail.clone()
-                            }),
-                    );
-            } else if plate_h > 48.0 {
-                plate_el = plate_el.child(
-                    div()
-                        .px(px(9.))
-                        .mt(px(6.))
-                        .text_size(px(10.))
-                        .text_color(rgb(MUTED))
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .child(plate.name.clone()),
-                );
-            }
-            if is_selected {
+            if plate_h > 74.0 {
                 plate_el = plate_el.child(
                     div()
                         .absolute()
-                        .bottom(px(6.))
-                        .right(px(8.))
-                        .text_size(px(8.5))
-                        .text_color(rgb(ION))
-                        .child("selected"),
+                        .inset_0()
+                        .p(px(14.))
+                        .flex()
+                        .flex_col()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(7.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .font_family("Georgia")
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_size(px((plate_w * 0.085).clamp(12., 15.)))
+                                        .text_color(rgb(TEXT))
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .child(plate.name.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .size(px(4.5))
+                                        .rounded(px(2.5))
+                                        .bg(rgb(if plate.online { ION } else { FAINT }))
+                                        .flex_none(),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(px(9.))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(rgb(FAINT))
+                                        .child(if is_mac { "MACOS" } else { "WINDOWS" }),
+                                )
+                                .child(div().w(px(12.)).h(px(1.)).bg(rgba(0xFFFFFF14)))
+                                .child(
+                                    div()
+                                        .font_family("Consolas")
+                                        .text_size(px((plate_w * 0.06).clamp(7.5, 9.)))
+                                        .text_color(rgb(MUTED))
+                                        .child(plate.detail.clone()),
+                                ),
+                        ),
+                );
+            } else {
+                plate_el = plate_el.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .font_family("Georgia")
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_size(px(11.))
+                                .text_color(rgb(TEXT))
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .child(plate.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .size(px(4.))
+                                .rounded(px(2.))
+                                .bg(rgb(if plate.online { ION } else { FAINT })),
+                        ),
                 );
             }
             canvas_view = canvas_view.child(plate_el);
         }
 
-        if plates.is_empty() {
+        // Bridges: 9 px glow, 1.5 px ion core, glowing node and LINK capsule.
+        for bridge in bridges {
+            let (sx, sy) = to_screen(bridge.start_x, bridge.start_y);
+            let (ex, ey) = to_screen(bridge.end_x, bridge.end_y);
+            let (mid_x, mid_y) = to_screen(bridge.mid_x, bridge.mid_y);
+            if bridge.vertical {
+                let top = sy.min(ey);
+                let height = (sy - ey).abs().max(2.0);
+                canvas_view = canvas_view
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(sx - 4.5))
+                            .top(px(top))
+                            .w(px(9.))
+                            .h(px(height))
+                            .bg(rgba(0x5FE3CE29)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(sx - 0.75))
+                            .top(px(top))
+                            .w(px(1.5))
+                            .h(px(height))
+                            .bg(rgba(0x5FE3CEE6)),
+                    );
+            } else {
+                let left = sx.min(ex);
+                let width = (sx - ex).abs().max(2.0);
+                canvas_view = canvas_view
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(left))
+                            .top(px(sy - 4.5))
+                            .w(px(width))
+                            .h(px(9.))
+                            .bg(rgba(0x5FE3CE29)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(left))
+                            .top(px(sy - 0.75))
+                            .w(px(width))
+                            .h(px(1.5))
+                            .bg(rgba(0x5FE3CEE6)),
+                    );
+            }
+            canvas_view = canvas_view
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(mid_x - 7.))
+                        .top(px(mid_y - 7.))
+                        .size(px(14.))
+                        .rounded(px(7.))
+                        .bg(rgba(0x5FE3CE1F)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(mid_x - 2.5))
+                        .top(px(mid_y - 2.5))
+                        .size(px(5.))
+                        .rounded(px(2.5))
+                        .bg(rgb(ION)),
+                );
+            let (cap_cx, cap_cy) = (mid_x, mid_y);
             canvas_view = canvas_view.child(
                 div()
                     .absolute()
-                    .inset_0()
+                    .left(px(cap_cx - 24.0))
+                    .top(px(cap_cy - 8.5))
+                    .w(px(48.))
+                    .h(px(17.))
+                    .rounded(px(8.5))
+                    .border_1()
+                    .border_color(rgba(0x5FE3CE73))
+                    .bg(rgba(0x06080CEB))
                     .flex()
-                    .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_size(px(15.))
-                            .text_color(rgb(MUTED))
-                            .child("No screens to arrange yet."),
-                    )
-                    .child(
-                        primary_button("empty-pair")
-                            .child("+  Pair a device")
-                            .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                                this.open_pairing(cx);
-                            })),
-                    ),
+                    .text_size(px(7.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgba(0x5FE3CEE6))
+                    .child("LINK"),
+            );
+        }
+
+        if plates.len() < 2 {
+            canvas_view = canvas_view.child(
+                div()
+                    .absolute()
+                    .bottom(px(28.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(11.))
+                    .text_color(rgb(FAINT))
+                    .child("Pair another device to bridge its edge."),
             );
         }
         canvas_view.into_any_element()
@@ -1661,13 +1810,14 @@ impl AppView {
         let mut panel = div()
             .flex()
             .flex_col()
-            .w(px(408.))
+            .w(px(420.))
             .max_h(px(700.))
-            .rounded(px(16.))
+            .rounded(px(24.))
             .border_1()
-            .border_color(rgb(0x263142))
-            .bg(rgb(PANEL))
-            .p(px(22.))
+            .border_color(rgba(0xFFFFFF1A))
+            .bg(rgba(0x0A0E14FA))
+            .shadow(floating_shadow(18., 48., 0x00000080))
+            .p(px(24.))
             .child(
                 div()
                     .flex()
@@ -1681,8 +1831,10 @@ impl AppView {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_size(px(20.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .font_family("Georgia")
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_size(px(22.))
+                                    .text_color(rgb(TEXT))
                                     .child("Pair a device"),
                             )
                             .child(
@@ -2190,10 +2342,10 @@ impl AppView {
             .h(px(390.))
             .overflow_y_scroll()
             .p(px(12.))
-            .rounded(px(9.))
+            .rounded(px(14.))
             .border_1()
-            .border_color(rgb(HAIRLINE))
-            .bg(rgb(0x070A10))
+            .border_color(rgba(0xFFFFFF14))
+            .bg(rgba(0x04060AF2))
             .font_family("Consolas")
             .text_size(px(9.5));
         if self.activity_lines.is_empty() {
@@ -2225,11 +2377,12 @@ impl AppView {
             .flex()
             .flex_col()
             .w(px(610.))
-            .rounded(px(16.))
+            .rounded(px(24.))
             .border_1()
-            .border_color(rgb(0x263142))
-            .bg(rgb(PANEL))
-            .p(px(22.))
+            .border_color(rgba(0xFFFFFF1A))
+            .bg(rgba(0x0A0E14FA))
+            .shadow(floating_shadow(18., 48., 0x00000080))
+            .p(px(24.))
             .child(
                 div()
                     .flex()
@@ -2243,8 +2396,10 @@ impl AppView {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_size(px(20.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .font_family("Georgia")
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_size(px(22.))
+                                    .text_color(rgb(TEXT))
                                     .child("Activity"),
                             )
                             .child(
@@ -2303,40 +2458,51 @@ impl Render for AppView {
         let viewport = window.viewport_size();
         let viewport_w = f32::from(viewport.width);
         let viewport_h = f32::from(viewport.height);
-        let left_w = if self.left_collapsed {
-            0.0
-        } else {
-            SIDEBAR_WIDTH
-        };
-        let right_w = if self.right_collapsed {
-            0.0
-        } else {
-            INSPECTOR_WIDTH
-        };
-        let left_divider = if self.left_collapsed { 0.0 } else { 1.0 };
-        let right_divider = if self.right_collapsed { 0.0 } else { 1.0 };
+        let left_visible = !self.left_collapsed;
+        let right_visible = !self.right_collapsed;
+        let left_w = if left_visible { SIDEBAR_WIDTH } else { 0.0 };
+        let right_w = if right_visible { INSPECTOR_WIDTH } else { 0.0 };
+        let gap_count = f32::from(u8::from(left_visible) + u8::from(right_visible));
+        let content_w = (viewport_w - OUTER_MARGIN * 2.0).max(200.0);
         let canvas_area_w =
-            (viewport_w - left_w - right_w - left_divider - right_divider).max(200.0);
-        let canvas_view_w = (canvas_area_w - CANVAS_PADDING * 2.0).max(120.0);
+            (content_w - left_w - right_w - gap_count * CARD_GAP).max(200.0);
+        let canvas_view_w = canvas_area_w.max(120.0);
         let canvas_view_h = (viewport_h
+            - OUTER_MARGIN * 2.0
             - TITLEBAR_HEIGHT
+            - CARD_GAP * 2.0
             - STATUSBAR_HEIGHT
-            - CANVAS_HEADER_HEIGHT
-            - CANVAS_PADDING * 2.0)
+            - CANVAS_HEADER_HEIGHT)
             .max(140.0);
 
         let plates = build_plates(&self.status, &self.layout);
         let bridges = compute_bridges(&plates);
-        let box_rect = world_box(&self.status);
-        let box_w = (box_rect.max_x - box_rect.min_x).max(1.0);
-        let box_h = (box_rect.max_y - box_rect.min_y).max(1.0);
-        let scale = ((f64::from(canvas_view_w) - 56.0) / box_w)
-            .min((f64::from(canvas_view_h) - 56.0) / box_h)
+        let (box_min_x, box_min_y, box_max_x, box_max_y) = if plates.is_empty() {
+            let bx = world_box(&self.status);
+            (bx.min_x, bx.min_y, bx.max_x, bx.max_y)
+        } else {
+            let min_x = plates.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+            let min_y = plates.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+            let max_x = plates
+                .iter()
+                .map(|p| p.x + p.width)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let max_y = plates
+                .iter()
+                .map(|p| p.y + p.height)
+                .fold(f64::NEG_INFINITY, f64::max);
+            (min_x, min_y, max_x, max_y)
+        };
+        let box_w = (box_max_x - box_min_x).max(1.0);
+        let box_h = (box_max_y - box_min_y).max(1.0);
+        let fit_pad = 30.0;
+        let scale = ((f64::from(canvas_view_w) - fit_pad * 2.0) / box_w)
+            .min((f64::from(canvas_view_h) - fit_pad * 2.0) / box_h)
             .min(1.0)
             .max(0.05);
         self.canvas_scale = scale;
-        let offset_x = (f64::from(canvas_view_w) - box_w * scale) / 2.0 - box_rect.min_x * scale;
-        let offset_y = (f64::from(canvas_view_h) - box_h * scale) / 2.0 - box_rect.min_y * scale;
+        let offset_x = (f64::from(canvas_view_w) - box_w * scale) / 2.0 - box_min_x * scale;
+        let offset_y = (f64::from(canvas_view_h) - box_h * scale) / 2.0 - box_min_y * scale;
 
         let selected = self
             .selected_id
@@ -2356,14 +2522,38 @@ impl Render for AppView {
             .text_color(rgb(TEXT))
             .font_family("Segoe UI");
 
-        root = root.child(self.render_titlebar(engine_present, target_live, cx));
+        // One shared space: a full-window starfield behind every floating module.
+        root = root.child(
+            img(self.starfield_image.clone())
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .w_full()
+                .h_full()
+                .object_fit(gpui::ObjectFit::Fill),
+        );
 
-        let mut body = div().flex().flex_row().flex_1().min_h(px(0.));
+        let mut content = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .px(px(OUTER_MARGIN))
+            .pt(px(OUTER_MARGIN))
+            .pb(px(OUTER_MARGIN));
 
-        if !self.left_collapsed {
-            body = body
-                .child(self.render_sidebar(&plates, engine_present, target_live, cx))
-                .child(div().w(px(1.)).h_full().flex_none().bg(rgb(HAIRLINE)));
+        content = content.child(self.render_titlebar(engine_present, target_live, cx));
+
+        let mut body = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h(px(0.))
+            .mt(px(CARD_GAP))
+            .gap(px(CARD_GAP));
+
+        if left_visible {
+            body = body.child(self.render_sidebar(&plates, engine_present, target_live, cx));
         }
 
         let mut canvas_area = div()
@@ -2373,41 +2563,57 @@ impl Render for AppView {
             .flex_1()
             .min_w(px(0.))
             .h_full()
-            .px(px(CANVAS_PADDING))
-            .pb(px(CANVAS_PADDING));
+            .rounded(px(CARD_RADIUS))
+            .border_1()
+            .border_color(rgba(0xFFFFFF14))
+            .bg(rgba(0x06080CA6))
+            .shadow(floating_shadow(12., 32., 0x00000059))
+            .overflow_hidden();
 
         canvas_area = canvas_area.child(
             div()
                 .flex()
                 .flex_row()
-                .items_start()
+                .items_center()
                 .justify_between()
                 .h(px(CANVAS_HEADER_HEIGHT))
-                .pt(px(18.))
+                .w_full()
+                .flex_none()
+                .px(px(22.))
+                .pt(px(14.))
+                .pb(px(8.))
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_1()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .gap(px(3.))
                         .child(
                             div()
+                                .font_family("Georgia")
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_size(px(25.))
-                                .font_weight(gpui::FontWeight::BOLD)
+                                .text_color(rgb(TEXT))
+                                .whitespace_nowrap()
+                                .overflow_hidden()
                                 .child("Arrangement"),
                         )
                         .child(
                             div()
                                 .text_size(px(11.))
                                 .text_color(rgb(MUTED))
-                                .child("Drag a screen against another to bridge their edges."),
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .child("Drag a screen against another to bridge edges."),
                         ),
                 )
                 .child(
                     div()
                         .flex()
+                        .flex_none()
                         .items_center()
-                        .gap_2()
-                        .mt(px(6.))
+                        .gap(px(8.))
                         .when(self.status.mac.is_none(), |this| {
                             this.child(base_button("canvas-pair").child("+  Pair").on_click(
                                 cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
@@ -2417,7 +2623,7 @@ impl Render for AppView {
                         })
                         .child(
                             base_button("auto-arrange")
-                                .child("⇄  Auto-arrange")
+                                .child("↔  Auto-arrange")
                                 .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                                     this.arrange(cx);
                                 })),
@@ -2434,8 +2640,10 @@ impl Render for AppView {
                     .absolute()
                     .left(px(14.))
                     .bottom(px(14.))
-                    .h(px(26.))
-                    .px(px(9.))
+                    .h(px(27.))
+                    .px(px(11.))
+                    .rounded(px(14.))
+                    .bg(rgba(0x0A0E14F0))
                     .child("◧  Sidebar")
                     .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                         this.toggle_left(cx);
@@ -2448,8 +2656,10 @@ impl Render for AppView {
                     .absolute()
                     .right(px(14.))
                     .bottom(px(14.))
-                    .h(px(26.))
-                    .px(px(9.))
+                    .h(px(27.))
+                    .px(px(11.))
+                    .rounded(px(14.))
+                    .bg(rgba(0x0A0E14F0))
                     .child("Inspector  ◨")
                     .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
                         this.toggle_right(cx);
@@ -2458,33 +2668,35 @@ impl Render for AppView {
         }
 
         body = body.child(canvas_area);
-        if !self.right_collapsed {
-            body = body
-                .child(div().w(px(1.)).h_full().flex_none().bg(rgb(HAIRLINE)))
-                .child(self.render_inspector(&plates, &bridges, selected.as_ref(), cx));
+        if right_visible {
+            body = body.child(self.render_inspector(&plates, &bridges, selected.as_ref(), cx));
         }
-        root = root.child(body);
+        content = content.child(body);
 
         let mut status_group = div()
             .flex()
             .items_center()
-            .gap_2()
-            .child(status_dot(engine_present, target_live))
-            .child(if !engine_present {
-                "meshlinkd missing"
-            } else if target_live {
-                "Target live"
+            .gap(px(7.))
+            .child(dot(if engine_present {
+                if target_live { ION } else { FAINT }
             } else {
-                "Target stopped"
+                CORAL
+            }))
+            .child(if !engine_present {
+                "Engine missing".to_owned()
+            } else if target_live {
+                "Target live".to_owned()
+            } else {
+                "Target stopped".to_owned()
             })
-            .child(div().text_color(rgb(FAINT)).child("·"))
+            .child(div().text_color(rgba(0xFFFFFF66)).child("·"))
             .child(format!("{} screens", self.status.monitors.len()));
         if self.status.edge_running {
             status_group = status_group
-                .child(div().text_color(rgb(FAINT)).child("·"))
+                .child(div().text_color(rgba(0xFFFFFF66)).child("·"))
                 .child(format!("Edge live on the {}", self.status.edge_side));
         }
-        root = root.child(
+        content = content.child(
             div()
                 .flex()
                 .flex_row()
@@ -2492,17 +2704,21 @@ impl Render for AppView {
                 .justify_between()
                 .h(px(STATUSBAR_HEIGHT))
                 .w_full()
-                .px(px(14.))
-                .bg(rgb(PANEL))
-                .border_t_1()
-                .border_color(rgb(HAIRLINE))
-                .text_size(px(10.))
-                .text_color(rgb(MUTED))
+                .flex_none()
+                .mt(px(CARD_GAP))
+                .px(px(16.))
+                .rounded(px(15.))
+                .border_1()
+                .border_color(rgba(0xFFFFFF14))
+                .bg(rgba(0x0A0E14F2))
+                .shadow(floating_shadow(4., 14., 0x00000040))
+                .text_size(px(9.5))
+                .text_color(rgb(FAINT))
                 .child(status_group)
                 .child(
                     div()
                         .flex_1()
-                        .mx(px(14.))
+                        .mx(px(16.))
                         .text_size(px(9.5))
                         .text_color(rgb(FAINT))
                         .whitespace_nowrap()
@@ -2513,24 +2729,34 @@ impl Render for AppView {
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(quiet_button("open-activity").child("Activity").on_click(
-                            cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                                this.activity_open = true;
-                                this.activity_lines = engine::all_activity(&this.backend);
-                                cx.notify();
-                            }),
-                        ))
-                        .child(div().text_color(rgb(FAINT)).child("·"))
-                        .child(format!("v{}", self.status.version)),
+                        .gap(px(8.))
+                        .child(
+                            quiet_button("open-activity")
+                                .text_size(px(9.5))
+                                .child("Activity")
+                                .on_click(cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
+                                    this.activity_open = true;
+                                    this.activity_lines = engine::all_activity(&this.backend);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(div().text_color(rgba(0xFFFFFF66)).child("·"))
+                        .child(
+                            div()
+                                .font_family("Consolas")
+                                .text_size(px(9.))
+                                .child(format!("v{}", self.status.version)),
+                        ),
                 ),
         );
+
+        root = root.child(content);
 
         if let Some(notice) = &self.notice {
             root = root.child(
                 div()
                     .absolute()
-                    .bottom(px(40.))
+                    .bottom(px(54.))
                     .left(px(0.))
                     .right(px(0.))
                     .flex()
@@ -2539,23 +2765,26 @@ impl Render for AppView {
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap(px(10.))
                             .px(px(14.))
                             .py(px(9.))
-                            .rounded(px(10.))
+                            .rounded(px(14.))
                             .border_1()
                             .border_color(rgb(0x4A2A2A))
-                            .bg(rgb(0x1B1114))
+                            .bg(rgba(0x1B1114F2))
+                            .shadow(floating_shadow(8., 24., 0x00000059))
                             .text_size(px(11.))
                             .text_color(rgb(0xFFC9C3))
                             .child(notice.clone())
-                            .child(icon_button("dismiss-notice", "×").size(px(20.)).on_click(
-                                cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
-                                    this.notice = None;
-                                    this.notice_at = None;
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(
+                                icon_button("dismiss-notice", "×").size(px(20.)).on_click(
+                                    cx.listener(|this, _: &gpui::ClickEvent, _w, cx| {
+                                        this.notice = None;
+                                        this.notice_at = None;
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
                     ),
             );
         }
