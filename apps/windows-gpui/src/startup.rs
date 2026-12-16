@@ -3,12 +3,14 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::state::AppState;
-use std::sync::Arc;
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
+const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE: &str = "meshlink";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -21,6 +23,80 @@ pub fn command() -> String {
     format!("\"{}\" --minimized", exe.display())
 }
 
+#[cfg(windows)]
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(windows)]
+fn query_entry() -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE,
+        REG_SZ, REG_VALUE_TYPE,
+    };
+
+    let subkey = wide(RUN_SUBKEY);
+    let name = wide(VALUE);
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            None,
+            KEY_QUERY_VALUE,
+            &mut key,
+        ) != ERROR_SUCCESS
+        {
+            return None;
+        }
+
+        let mut kind = REG_VALUE_TYPE::default();
+        let mut bytes = 0u32;
+        let mut status = RegQueryValueExW(
+            key,
+            PCWSTR(name.as_ptr()),
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut bytes),
+        );
+        if status != ERROR_SUCCESS || kind != REG_SZ || bytes == 0 || bytes > 65_536 {
+            let _ = RegCloseKey(key);
+            return None;
+        }
+
+        let mut buffer = vec![0u8; bytes as usize];
+        status = RegQueryValueExW(
+            key,
+            PCWSTR(name.as_ptr()),
+            None,
+            Some(&mut kind),
+            Some(buffer.as_mut_ptr()),
+            Some(&mut bytes),
+        );
+        let _ = RegCloseKey(key);
+        if status != ERROR_SUCCESS || kind != REG_SZ {
+            return None;
+        }
+
+        let units: Vec<u16> = buffer[..bytes as usize]
+            .chunks_exact(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+        let text = String::from_utf16_lossy(&units[..end]);
+        let text = text.trim();
+        if text.is_empty() {
+            None
+        } else {
+            Some(text.to_owned())
+        }
+    }
+}
+
+#[cfg(not(windows))]
 fn query_entry() -> Option<String> {
     let output = Command::new("reg")
         .args(["query", RUN_KEY, "/v", VALUE])
@@ -51,6 +127,51 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::SeqCst)
 }
 
+#[cfg(windows)]
+pub fn set_enabled(enabled: bool) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_SZ,
+    };
+
+    let subkey = wide(RUN_SUBKEY);
+    let name = wide(VALUE);
+    unsafe {
+        let mut key = HKEY::default();
+        let open = RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            None,
+            KEY_SET_VALUE,
+            &mut key,
+        );
+        if open != ERROR_SUCCESS {
+            return Err(format!("open Run key failed: {}", open.0));
+        }
+
+        let status = if enabled {
+            let value = command();
+            let units: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+            let bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+            RegSetValueExW(key, PCWSTR(name.as_ptr()), None, REG_SZ, Some(&bytes))
+        } else {
+            RegDeleteValueW(key, PCWSTR(name.as_ptr()))
+        };
+        let _ = RegCloseKey(key);
+
+        if status == ERROR_SUCCESS || (!enabled && status == ERROR_FILE_NOT_FOUND) {
+            Ok(())
+        } else if enabled {
+            Err(format!("write Run value failed: {}", status.0))
+        } else {
+            Err(format!("delete Run value failed: {}", status.0))
+        }
+    }
+}
+
+#[cfg(not(windows))]
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
     let status = if enabled {
         Command::new("reg")
