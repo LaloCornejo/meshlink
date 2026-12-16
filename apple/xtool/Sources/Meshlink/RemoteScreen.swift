@@ -9,7 +9,8 @@ struct RemoteScreen: View {
     let peer: PeerRecord
 
     var body: some View {
-        Group {
+        ZStack {
+            MeshStarfield()
             if let remote = controller.remote {
                 RemoteView(remote: remote) {
                     reconnect()
@@ -19,7 +20,6 @@ struct RemoteScreen: View {
                 placeholder
             }
         }
-        .background(Color(red: 0.03, green: 0.04, blue: 0.06).ignoresSafeArea())
     }
 
     @ViewBuilder
@@ -29,12 +29,13 @@ struct RemoteScreen: View {
             VStack(spacing: 14) {
                 Image(systemName: "wifi.exclamationmark")
                     .font(.system(size: 34, weight: .light))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(MeshTheme.coral)
                 Text("Reconnect failed")
-                    .font(.headline)
+                    .font(.meshDisplay(21))
+                    .foregroundStyle(MeshTheme.text)
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MeshTheme.muted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 28)
                 Button("Try again") {
@@ -48,7 +49,7 @@ struct RemoteScreen: View {
                 ProgressView()
                 Text("Reconnecting…")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MeshTheme.muted)
             }
         }
     }

@@ -57,7 +57,12 @@ struct KeyboardView: View {
             }
         }
         .padding(8)
-        .background(Color(red: 0.05, green: 0.06, blue: 0.09))
+        .background(MeshTheme.ink)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(MeshTheme.hairline)
+                .frame(height: 0.8)
+        }
     }
 }
 
@@ -89,8 +94,16 @@ private struct KeyRow: View {
                             )
                             .frame(width: unit * key.units, height: 44)
                             .background(background(for: key))
-                            .foregroundStyle(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(
+                                key.modifier && model.armed.contains(key.usage)
+                                    ? MeshTheme.ink
+                                    : MeshTheme.text
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(MeshTheme.hairline, lineWidth: 0.6)
+                            )
                     }
                     .buttonStyle(.plain)
                 }
@@ -101,11 +114,11 @@ private struct KeyRow: View {
 
     private func background(for key: KeySpec) -> Color {
         if key.modifier && model.armed.contains(key.usage) {
-            return .meshTint.opacity(0.90)
+            return MeshTheme.ion
         }
         if key.modifier {
-            return .white.opacity(0.16)
+            return MeshTheme.panel.opacity(0.95)
         }
-        return .white.opacity(0.10)
+        return MeshTheme.plateTop.opacity(0.95)
     }
 }

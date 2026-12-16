@@ -30,7 +30,7 @@ struct RemoteView: View {
                         .scaledToFit()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .padding(.horizontal, 8)
                         .padding(.top, 8)
                 }
@@ -53,19 +53,19 @@ struct RemoteView: View {
                     }
                 )
                 .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Color.black.opacity(model.frame == nil ? 0.035 : 0.10))
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(MeshTheme.panel.opacity(model.frame == nil ? 0.55 : 0.18))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
                         )
                 )
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
 
                 Text("tap to click · two fingers to scroll · hold to drag")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(MeshTheme.faint)
                     .padding(.bottom, 10)
                     .allowsHitTesting(false)
             }
@@ -75,7 +75,7 @@ struct RemoteView: View {
                     .frame(height: 268)
             }
         }
-        .background(Color(red: 0.03, green: 0.04, blue: 0.06).ignoresSafeArea())
+        .background(MeshTheme.ink.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             chrome
@@ -144,13 +144,14 @@ struct RemoteView: View {
                     .padding(.vertical, 9)
                 }
                 .buttonStyle(.plain)
-                .glassEffect(.regular.tint(.red.opacity(0.35)), in: .capsule)
+                .glassEffect(.regular.tint(MeshTheme.coral.opacity(0.35)), in: .capsule)
             } else if let notice = model.notice {
                 Text(notice)
-                    .font(.caption.weight(.medium))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(MeshTheme.muted)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .glassEffect(.regular, in: .capsule)
+                    .meshCapsule()
             }
         }
         .padding(.horizontal, 12)
@@ -167,21 +168,21 @@ struct RemoteView: View {
                 menuGlyph(size: 56)
 
                 Circle()
-                    .fill(model.connected ? Color.green : Color.red)
+                    .fill(model.connected ? MeshTheme.ion : MeshTheme.coral)
                     .frame(width: 6, height: 6)
                     .overlay(
                         Circle().strokeBorder(Color.black.opacity(0.35), lineWidth: 1)
                     )
                     .shadow(
-                        color: model.connected ? .green.opacity(0.6) : .red.opacity(0.6),
+                        color: (model.connected ? MeshTheme.ion : MeshTheme.coral).opacity(0.6),
                         radius: 3
                     )
                     .offset(x: -13, y: 13)
             }
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(.white.opacity(0.05)), in: Circle())
-        .overlay(Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
+        .glassEffect(.regular.tint(MeshTheme.panel.opacity(0.86)), in: Circle())
+        .overlay(Circle().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
         .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
         .accessibilityLabel("Show remote controls")
     }
@@ -198,7 +199,7 @@ struct RemoteView: View {
             .accessibilityLabel("Collapse controls")
 
             Rectangle()
-                .fill(.white.opacity(0.12))
+                .fill(MeshTheme.hairline)
                 .frame(width: 1, height: 24)
 
             HStack(spacing: 4) {
@@ -208,17 +209,17 @@ struct RemoteView: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.peer.name)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.94))
+                        .font(.meshDisplay(13.5))
+                        .foregroundStyle(MeshTheme.text)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(model.connected ? Color.green : Color.red)
+                            .fill(model.connected ? MeshTheme.ion : MeshTheme.coral)
                             .frame(width: 4.5, height: 4.5)
                         Text(model.connected ? "Live" : "Offline")
                             .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(MeshTheme.muted)
                     }
                 }
                 .frame(maxWidth: 116, alignment: .leading)
@@ -226,7 +227,7 @@ struct RemoteView: View {
                 Spacer(minLength: 2)
 
                 Rectangle()
-                    .fill(.white.opacity(0.12))
+                    .fill(MeshTheme.hairline)
                     .frame(width: 1, height: 20)
 
                 headerIcon("arrow.clockwise", "Reconnect") {
@@ -245,8 +246,8 @@ struct RemoteView: View {
             .offset(x: headerContentVisible ? 0 : -8)
         }
         .frame(height: 56)
-        .glassEffect(.regular.tint(.white.opacity(0.05)), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 0.5))
+        .glassEffect(.regular.tint(MeshTheme.panel.opacity(0.86)), in: Capsule())
+        .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
     }
 
@@ -275,7 +276,7 @@ struct RemoteView: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(MeshTheme.text)
                 .frame(width: 34, height: 34)
                 .contentShape(Circle())
         }
@@ -286,7 +287,7 @@ struct RemoteView: View {
     private func menuGlyph(size: CGFloat) -> some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.92))
+            .foregroundStyle(MeshTheme.text)
             .frame(width: size, height: size)
             .contentShape(Rectangle())
     }
@@ -337,22 +338,38 @@ struct RemoteView: View {
 
     private var textSheet: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Type with the system keyboard. The text is injected as Unicode, so any language works.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                TextField("Text to send", text: $text, axis: .vertical)
-                    .lineLimit(3 ... 6)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                Spacer()
+            ZStack {
+                MeshStarfield()
+                VStack(alignment: .leading, spacing: 12) {
+                    MeshMicro("Send text")
+                    Text("Type with the system keyboard. The text is injected as Unicode, so any language works.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(MeshTheme.muted)
+                    TextField("Text to send", text: $text, axis: .vertical)
+                        .lineLimit(3 ... 6)
+                        .autocorrectionDisabled()
+                        .font(.system(size: 14))
+                        .foregroundStyle(MeshTheme.text)
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(MeshTheme.panel.opacity(0.85))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
+                        )
+                    Spacer()
+                }
+                .padding(18)
             }
-            .padding()
             .navigationTitle("Send text")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { showText = false }
+                        .foregroundStyle(MeshTheme.muted)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") {
@@ -360,18 +377,20 @@ struct RemoteView: View {
                         text = ""
                         showText = false
                     }
+                    .foregroundStyle(MeshTheme.ion)
                     .disabled(text.isEmpty)
                 }
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(MeshTheme.ink)
     }
 }
 
 private struct HeaderIconStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(.white.opacity(configuration.isPressed ? 0.5 : 0.92))
+            .foregroundStyle(MeshTheme.text.opacity(configuration.isPressed ? 0.5 : 0.92))
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }

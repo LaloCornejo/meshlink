@@ -9,24 +9,18 @@ struct DeviceSessionView: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.03, green: 0.04, blue: 0.06).ignoresSafeArea()
-            RadialGradient(
-                colors: [.meshAccent.opacity(0.13), .clear],
-                center: .top,
-                startRadius: 0,
-                endRadius: 420
-            )
-            .ignoresSafeArea()
+            MeshStarfield()
 
             ScrollView {
-                VStack(spacing: 22) {
+                VStack(spacing: 14) {
                     hero
+                        .padding(.top, 8)
                     infoCard
                     sessionLogCard
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 14)
-                .padding(.bottom, 28)
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -40,12 +34,18 @@ struct DeviceSessionView: View {
                     } label: {
                         Image(systemName: "power")
                     }
-                    .foregroundStyle(Color.meshAccent)
+                    .foregroundStyle(MeshTheme.coral)
                     .accessibilityLabel("Disconnect")
                 }
             }
+            ToolbarItem(placement: .principal) {
+                Text("Connection")
+                    .font(.meshDisplay(17))
+                    .foregroundStyle(MeshTheme.text)
+            }
         }
-        .navigationTitle("Connection")
+        .toolbar(.visible, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -53,32 +53,34 @@ struct DeviceSessionView: View {
         VStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(Color.meshAccent.opacity(0.16))
+                    .fill(MeshTheme.ion.opacity(0.16))
                     .frame(width: 170, height: 170)
-                    .blur(radius: 36)
+                    .blur(radius: 38)
 
                 Image(systemName: DeviceGlyph.symbol(for: peer.name))
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(Color.meshAccent)
-                    .frame(width: 98, height: 98)
+                    .font(.system(size: 38, weight: .light))
+                    .foregroundStyle(MeshTheme.ion)
+                    .frame(width: 96, height: 96)
                     .glassEffect(
-                        .regular.tint(.meshAccent.opacity(0.10)),
+                        .regular.tint(MeshTheme.panel.opacity(0.82)),
                         in: Circle()
                     )
                     .overlay(
-                        Circle().strokeBorder(.white.opacity(0.10), lineWidth: 0.5)
+                        Circle().strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
                     )
+                    .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             }
 
             Text(peer.name)
-                .font(.title2.weight(.semibold))
+                .font(.meshDisplay(25))
+                .foregroundStyle(MeshTheme.text)
 
             statusPill
 
             if case .failed(let message) = session.state {
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(MeshTheme.amber)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
             }
@@ -100,11 +102,11 @@ struct DeviceSessionView: View {
 
             Text(statusText)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(MeshTheme.muted)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 13)
         .padding(.vertical, 7)
-        .glassEffect(.regular, in: Capsule())
+        .meshCapsule()
     }
 
     private var infoCard: some View {
@@ -121,36 +123,22 @@ struct DeviceSessionView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .glassEffect(
-            .regular.tint(.white.opacity(0.035)),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.07), lineWidth: 0.5)
-        )
+        .meshPanel(radius: 22)
     }
 
     private var rowRule: some View {
         Rectangle()
-            .fill(.white.opacity(0.07))
-            .frame(height: 0.5)
+            .fill(MeshTheme.hairline)
+            .frame(height: 0.8)
     }
 
     private func infoRow(_ label: String, _ value: String, mono: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(label.uppercased())
-                .font(.system(size: 9, weight: .semibold))
-                .tracking(1.2)
-                .foregroundStyle(.tertiary)
+            MeshMicro(label)
                 .frame(width: 66, alignment: .leading)
             Text(value)
-                .font(
-                    mono
-                        ? .system(size: 12, design: .monospaced)
-                        : .system(size: 12.5)
-                )
-                .foregroundStyle(.secondary)
+                .font(mono ? .meshMono(11) : .system(size: 12.5))
+                .foregroundStyle(MeshTheme.muted)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
@@ -161,33 +149,30 @@ struct DeviceSessionView: View {
     private var sessionLogCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 7) {
-                Text("SESSION LOG")
-                    .font(.system(size: 9, weight: .semibold))
-                    .tracking(1.2)
-                    .foregroundStyle(.tertiary)
+                MeshMicro("Session log")
                 Spacer()
                 Circle()
                     .fill(statusColor)
                     .frame(width: 5, height: 5)
                 Text("\(session.log.count)")
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .font(.meshMono(9))
+                    .foregroundStyle(MeshTheme.faint)
             }
 
             if session.log.isEmpty {
                 Text("No events yet.")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .font(.meshMono(10.5))
+                    .foregroundStyle(MeshTheme.faint)
             } else {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(session.log.suffix(6)) { entry in
                         HStack(alignment: .top, spacing: 10) {
                             Text(Self.logTime.string(from: entry.date))
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundStyle(.tertiary)
+                                .font(.meshMono(9))
+                                .foregroundStyle(MeshTheme.faint)
                             Text(entry.text)
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .font(.meshMono(10.5))
+                                .foregroundStyle(MeshTheme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -195,14 +180,7 @@ struct DeviceSessionView: View {
             }
         }
         .padding(16)
-        .glassEffect(
-            .regular.tint(.white.opacity(0.025)),
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.07), lineWidth: 0.5)
-        )
+        .meshPanel(radius: 22)
     }
 
     private static let logTime: DateFormatter = {
@@ -243,7 +221,7 @@ struct DeviceSessionView: View {
                 systemImage: "lock.shield"
             )
             .font(.system(size: 9))
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(MeshTheme.faint)
             .frame(maxWidth: .infinity, alignment: .center)
         }
         .padding(.horizontal, 20)
@@ -252,8 +230,8 @@ struct DeviceSessionView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0),
-                    Color(red: 0.03, green: 0.04, blue: 0.06).opacity(0.96),
+                    MeshTheme.ink.opacity(0),
+                    MeshTheme.ink.opacity(0.96),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -289,10 +267,10 @@ struct DeviceSessionView: View {
 
     private var statusColor: Color {
         switch session.state {
-        case .idle: .secondary
-        case .connecting: .meshAccent
-        case .authenticated: .green
-        case .failed: .orange
+        case .idle: MeshTheme.faint
+        case .connecting: MeshTheme.amber
+        case .authenticated: MeshTheme.ion
+        case .failed: MeshTheme.coral
         }
     }
 
