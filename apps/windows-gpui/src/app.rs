@@ -1448,10 +1448,10 @@ impl AppView {
         };
         let mut canvas_view = div()
             .id("canvas-view")
-            .relative()
-            .flex_1()
-            .min_h(px(120.))
-            .w_full()
+            .absolute()
+            .left(px(0.))
+            .top(px(0.))
+            .size_full()
             .overflow_hidden()
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
                 let Some(drag) = this.drag.clone() else {
@@ -1778,7 +1778,7 @@ impl AppView {
             canvas_view = canvas_view.child(
                 div()
                     .absolute()
-                    .bottom(px(28.))
+                    .bottom(px(72.))
                     .left(px(0.))
                     .right(px(0.))
                     .flex()
@@ -2462,18 +2462,21 @@ impl Render for AppView {
         let right_visible = !self.right_collapsed;
         let left_w = if left_visible { SIDEBAR_WIDTH } else { 0.0 };
         let right_w = if right_visible { INSPECTOR_WIDTH } else { 0.0 };
-        let gap_count = f32::from(u8::from(left_visible) + u8::from(right_visible));
-        let content_w = (viewport_w - OUTER_MARGIN * 2.0).max(200.0);
-        let canvas_area_w =
-            (content_w - left_w - right_w - gap_count * CARD_GAP).max(200.0);
-        let canvas_view_w = canvas_area_w.max(120.0);
-        let canvas_view_h = (viewport_h
-            - OUTER_MARGIN * 2.0
-            - TITLEBAR_HEIGHT
-            - CARD_GAP * 2.0
-            - STATUSBAR_HEIGHT
-            - CANVAS_HEADER_HEIGHT)
-            .max(140.0);
+
+        let header_top = OUTER_MARGIN + TITLEBAR_HEIGHT + CARD_GAP;
+        let header_left = OUTER_MARGIN + if left_visible { left_w + CARD_GAP } else { 0.0 };
+        let header_right = OUTER_MARGIN + if right_visible { right_w + CARD_GAP } else { 0.0 };
+        let panel_bottom = OUTER_MARGIN + STATUSBAR_HEIGHT + CARD_GAP;
+
+        // Safe area for the arrangement, inside the floating modules.
+        let safe_left = header_left;
+        let safe_right = (viewport_w - header_right).max(safe_left + 160.0);
+        let safe_top = header_top + CANVAS_HEADER_HEIGHT + 10.0;
+        let safe_bottom = (viewport_h - panel_bottom).max(safe_top + 140.0);
+        let safe_w = (safe_right - safe_left).max(160.0);
+        let safe_h = (safe_bottom - safe_top).max(140.0);
+        let canvas_view_w = safe_w;
+        let canvas_view_h = safe_h;
 
         let plates = build_plates(&self.status, &self.layout);
         let bridges = compute_bridges(&plates);
@@ -2495,14 +2498,16 @@ impl Render for AppView {
         };
         let box_w = (box_max_x - box_min_x).max(1.0);
         let box_h = (box_max_y - box_min_y).max(1.0);
-        let fit_pad = 30.0;
+        let fit_pad = 24.0;
         let scale = ((f64::from(canvas_view_w) - fit_pad * 2.0) / box_w)
             .min((f64::from(canvas_view_h) - fit_pad * 2.0) / box_h)
             .min(1.0)
             .max(0.05);
         self.canvas_scale = scale;
-        let offset_x = (f64::from(canvas_view_w) - box_w * scale) / 2.0 - box_min_x * scale;
-        let offset_y = (f64::from(canvas_view_h) - box_h * scale) / 2.0 - box_min_y * scale;
+        let offset_x =
+            f64::from(safe_left) + (f64::from(safe_w) - box_w * scale) / 2.0 - box_min_x * scale;
+        let offset_y =
+            f64::from(safe_top) + (f64::from(safe_h) - box_h * scale) / 2.0 - box_min_y * scale;
 
         let selected = self
             .selected_id
@@ -2522,7 +2527,7 @@ impl Render for AppView {
             .text_color(rgb(TEXT))
             .font_family("Segoe UI");
 
-        // One shared space: a full-window starfield behind every floating module.
+        // Layer 0: the canvas is the whole window. Starfield, bridges, plates.
         root = root.child(
             img(self.starfield_image.clone())
                 .absolute()
@@ -2532,68 +2537,46 @@ impl Render for AppView {
                 .h_full()
                 .object_fit(gpui::ObjectFit::Fill),
         );
+        root = root.child(self.render_canvas(&plates, &bridges, scale, offset_x, offset_y, cx));
 
-        let mut content = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .size_full()
-            .px(px(OUTER_MARGIN))
-            .pt(px(OUTER_MARGIN))
-            .pb(px(OUTER_MARGIN));
+        // Layer 1: floating glass modules over the canvas.
 
-        content = content.child(self.render_titlebar(engine_present, target_live, cx));
-
-        let mut body = div()
-            .flex()
-            .flex_row()
-            .flex_1()
-            .min_h(px(0.))
-            .mt(px(CARD_GAP))
-            .gap(px(CARD_GAP));
-
-        if left_visible {
-            body = body.child(self.render_sidebar(&plates, engine_present, target_live, cx));
-        }
-
-        let mut canvas_area = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w(px(0.))
-            .h_full()
-            .rounded(px(CARD_RADIUS))
-            .border_1()
-            .border_color(rgba(0xFFFFFF14))
-            .bg(rgba(0x06080CA6))
-            .shadow(floating_shadow(12., 32., 0x00000059))
-            .overflow_hidden();
-
-        canvas_area = canvas_area.child(
+        // Title bar floats near the top edge.
+        root = root.child(
             div()
+                .absolute()
+                .left(px(OUTER_MARGIN))
+                .right(px(OUTER_MARGIN))
+                .top(px(OUTER_MARGIN))
+                .h(px(TITLEBAR_HEIGHT))
+                .child(self.render_titlebar(engine_present, target_live, cx)),
+        );
+
+        // Arrangement header floats under the title bar, between open panels.
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(header_left))
+                .right(px(header_right))
+                .top(px(header_top))
+                .h(px(CANVAS_HEADER_HEIGHT))
+                .px(px(4.))
                 .flex()
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .h(px(CANVAS_HEADER_HEIGHT))
-                .w_full()
-                .flex_none()
-                .px(px(22.))
-                .pt(px(14.))
-                .pb(px(8.))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.))
-                        .gap(px(3.))
+                        .gap(px(2.))
                         .child(
                             div()
                                 .font_family("Georgia")
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .text_size(px(25.))
+                                .text_size(px(23.))
                                 .text_color(rgb(TEXT))
                                 .whitespace_nowrap()
                                 .overflow_hidden()
@@ -2601,7 +2584,7 @@ impl Render for AppView {
                         )
                         .child(
                             div()
-                                .text_size(px(11.))
+                                .text_size(px(10.5))
                                 .text_color(rgb(MUTED))
                                 .whitespace_nowrap()
                                 .overflow_hidden()
@@ -2631,15 +2614,24 @@ impl Render for AppView {
                 ),
         );
 
-        canvas_area =
-            canvas_area.child(self.render_canvas(&plates, &bridges, scale, offset_x, offset_y, cx));
-
-        if self.left_collapsed {
-            canvas_area = canvas_area.child(
+        // Sidebar floats on the left.
+        if left_visible {
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(OUTER_MARGIN))
+                    .top(px(header_top))
+                    .bottom(px(panel_bottom))
+                    .w(px(SIDEBAR_WIDTH))
+                    .flex()
+                    .child(self.render_sidebar(&plates, engine_present, target_live, cx)),
+            );
+        } else {
+            root = root.child(
                 base_button("reopen-left")
                     .absolute()
-                    .left(px(14.))
-                    .bottom(px(14.))
+                    .left(px(OUTER_MARGIN))
+                    .bottom(px(panel_bottom))
                     .h(px(27.))
                     .px(px(11.))
                     .rounded(px(14.))
@@ -2650,12 +2642,25 @@ impl Render for AppView {
                     })),
             );
         }
-        if self.right_collapsed {
-            canvas_area = canvas_area.child(
+
+        // Inspector floats on the right.
+        if right_visible {
+            root = root.child(
+                div()
+                    .absolute()
+                    .right(px(OUTER_MARGIN))
+                    .top(px(header_top))
+                    .bottom(px(panel_bottom))
+                    .w(px(INSPECTOR_WIDTH))
+                    .flex()
+                    .child(self.render_inspector(&plates, &bridges, selected.as_ref(), cx)),
+            );
+        } else {
+            root = root.child(
                 base_button("reopen-right")
                     .absolute()
-                    .right(px(14.))
-                    .bottom(px(14.))
+                    .right(px(OUTER_MARGIN))
+                    .bottom(px(panel_bottom))
                     .h(px(27.))
                     .px(px(11.))
                     .rounded(px(14.))
@@ -2667,12 +2672,7 @@ impl Render for AppView {
             );
         }
 
-        body = body.child(canvas_area);
-        if right_visible {
-            body = body.child(self.render_inspector(&plates, &bridges, selected.as_ref(), cx));
-        }
-        content = content.child(body);
-
+        // Status bar floats along the bottom edge.
         let mut status_group = div()
             .flex()
             .items_center()
@@ -2696,22 +2696,23 @@ impl Render for AppView {
                 .child(div().text_color(rgba(0xFFFFFF66)).child("·"))
                 .child(format!("Edge live on the {}", self.status.edge_side));
         }
-        content = content.child(
+        root = root.child(
             div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
+                .absolute()
+                .left(px(OUTER_MARGIN))
+                .right(px(OUTER_MARGIN))
+                .bottom(px(OUTER_MARGIN))
                 .h(px(STATUSBAR_HEIGHT))
-                .w_full()
-                .flex_none()
-                .mt(px(CARD_GAP))
-                .px(px(16.))
                 .rounded(px(15.))
                 .border_1()
                 .border_color(rgba(0xFFFFFF14))
                 .bg(rgba(0x0A0E14F2))
                 .shadow(floating_shadow(4., 14., 0x00000040))
+                .px(px(16.))
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
                 .text_size(px(9.5))
                 .text_color(rgb(FAINT))
                 .child(status_group)
@@ -2750,13 +2751,11 @@ impl Render for AppView {
                 ),
         );
 
-        root = root.child(content);
-
         if let Some(notice) = &self.notice {
             root = root.child(
                 div()
                     .absolute()
-                    .bottom(px(54.))
+                    .bottom(px(panel_bottom + 10.0))
                     .left(px(0.))
                     .right(px(0.))
                     .flex()
@@ -2789,6 +2788,7 @@ impl Render for AppView {
             );
         }
 
+        // Top layer: modal overlays.
         if self.pairing_open {
             root = root.child(self.render_pairing(cx));
         }
