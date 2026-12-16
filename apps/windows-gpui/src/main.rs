@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
-mod background;
 mod engine;
 mod input;
 mod layout;
@@ -14,7 +13,6 @@ mod state;
 mod tray;
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui::{
     App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
@@ -47,14 +45,6 @@ fn main() {
         input::bind_input_keys(cx);
         startup::apply_default(&run_state);
         engine::auto_start(&run_state);
-
-        let supervisor_state = run_state.clone();
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(Duration::from_secs(2));
-                engine::cleanup(&supervisor_state);
-            }
-        });
 
         let tray_rx = tray::start_tray(run_state.clone());
         let minimized = std::env::args().any(|arg| arg == "--minimized");

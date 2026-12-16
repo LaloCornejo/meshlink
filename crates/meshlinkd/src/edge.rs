@@ -9,39 +9,25 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use futures_util::stream::{SplitSink, SplitStream};
-use futures_util::StreamExt;
 use meshlink_clipboard::Content;
-use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, PublicIdentity, SessionKeys};
+use meshlink_crypto::SessionKeys;
 use meshlink_input::{EdgeEvent, EdgeSide};
+use meshlink_net::controller::{connect_controller, ClientControl};
 use meshlink_net::input::InputSealer;
-use meshlink_net::media::MediaOpener;
-use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
 use meshlink_proto::{
-    AuthResponse, ButtonEvent, ClipboardData, ClipboardRequest, ControlMessage, FileChunk,
-    FileDone, FileOffer, Hello, InputKind, InputPacket, KeyEvent, LeaseDenied, LeaseGrant,
-    LeaseRelease, LeaseRequest, LeaseRevoke, ScrollEvent, VideoStart, VideoStop, MEDIA_FLAG_LAST,
-    PROTOCOL_VERSION,
+    ButtonEvent, ClipboardData, ControlMessage, FileChunk, FileDone, FileOffer, InputKind,
+    InputPacket, KeyEvent, LeaseDenied, LeaseGrant, LeaseRelease, LeaseRequest, LeaseRevoke,
+    ScrollEvent,
 };
-use sha2::{Digest, Sha256};
-use tokio::net::{TcpStream, UdpSocket};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio::net::UdpSocket;
 use url::Url;
 
 use crate::store::{self, load_or_create_identity, load_target, TargetRecord};
-
-type ClientSink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
-type ClientStream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
-type ClientControl = SealedControl<ClientSink, ClientStream>;
+use crate::util::hash_file;
 
 enum EdgeCommand {
     Stop,
-    ClipboardSend,
-    ClipboardGet,
     FileSend(String),
-    VideoStart,
-    VideoStop,
 }
 
 /// Run an edge session until stopped.
@@ -76,39 +62,6 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
         .await
         .context("connect udp")?;
     let sealer = InputSealer::new(&keys.input_c2s);
-    let media_socket = Arc::clone(&socket);
-    let media_key = keys.media_s2c;
-    tokio::spawn(async move {
-        let mut opener = MediaOpener::new(&media_key);
-        let mut buffer = vec![0_u8; 65_536];
-        let mut frame = Vec::new();
-        let mut stamp = 0_u32;
-        loop {
-            let Ok(length) = media_socket.recv(&mut buffer).await else {
-                break;
-            };
-            let Ok((header, payload)) = opener.open(&buffer[..length]) else {
-                continue;
-            };
-            if header.kind != 0 {
-                continue;
-            }
-            if header.timestamp_ms != stamp {
-                frame.clear();
-                stamp = header.timestamp_ms;
-            }
-            frame.extend_from_slice(&payload);
-            if frame.len() > 12_000_000 {
-                frame.clear();
-                continue;
-            }
-            if header.flags & MEDIA_FLAG_LAST != 0 {
-                println!("video-frame {}", STANDARD.encode(&frame));
-                frame.clear();
-            }
-        }
-    });
-
     let displays = meshlink_input::displays();
     let display = displays
         .iter()
@@ -137,7 +90,7 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
     }
 
     // The desktop shell sends commands on stdin. "stop" releases held keys
-    // and buttons before exit; the clipboard commands use the same session.
+    // and buttons before exit.
     let (command_tx, mut command_rx) = tokio::sync::mpsc::channel::<EdgeCommand>(8);
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
@@ -145,16 +98,8 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
             let trimmed = line.trim();
             let command = if trimmed == "stop" {
                 EdgeCommand::Stop
-            } else if trimmed == "clipboard-send" {
-                EdgeCommand::ClipboardSend
-            } else if trimmed == "clipboard-get" {
-                EdgeCommand::ClipboardGet
             } else if let Some(path) = trimmed.strip_prefix("file-send ") {
                 EdgeCommand::FileSend(path.to_owned())
-            } else if trimmed == "video-start" {
-                EdgeCommand::VideoStart
-            } else if trimmed == "video-stop" {
-                EdgeCommand::VideoStop
             } else {
                 continue;
             };
@@ -377,51 +322,11 @@ pub async fn run(side_name: &str, boundary: Option<i32>) -> Result<()> {
                         println!("edge stopped");
                         break;
                     }
-                    Some(EdgeCommand::ClipboardSend) => {
-                        let content = tokio::task::spawn_blocking(meshlink_clipboard::read).await??;
-                        match content {
-                            Some(content) => {
-                                let data = STANDARD.encode(content.bytes());
-                                control
-                                    .send(&ControlMessage::ClipboardData(ClipboardData {
-                                        kind: content.kind().to_owned(),
-                                        data,
-                                    }))
-                                    .await?;
-                                println!("clipboard sent");
-                            }
-                            None => println!("clipboard empty"),
-                        }
-                    }
-                    Some(EdgeCommand::ClipboardGet) => {
-                        control
-                            .send(&ControlMessage::ClipboardRequest(ClipboardRequest {
-                                kind: "any".into(),
-                            }))
-                            .await?;
-                        println!("clipboard requested");
-                    }
                     Some(EdgeCommand::FileSend(path)) => {
                         match send_file(&mut control, Path::new(&path)).await {
                             Ok(()) => {}
                             Err(error) => println!("file error: {error:#}"),
                         }
-                    }
-                    Some(EdgeCommand::VideoStart) => {
-                        control
-                            .send(&ControlMessage::VideoStart(VideoStart {
-                                fps: 15,
-                                quality: 55,
-                                codec: "mjpeg".into(),
-                                display: 0,
-                            }))
-                            .await?;
-                        send_move(&socket, &sealer, &mut sequence, x, y).await?;
-                        println!("video requested");
-                    }
-                    Some(EdgeCommand::VideoStop) => {
-                        control.send(&ControlMessage::VideoStop(VideoStop {})).await?;
-                        println!("video stopped");
                     }
                 }
             }
@@ -510,22 +415,6 @@ async fn send_file(control: &mut ClientControl, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn hash_file(path: &Path) -> Result<(u64, String)> {
-    let mut file = std::fs::File::open(path).context("open file for hash")?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 65_536];
-    let mut size = 0_u64;
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-        size += u64::try_from(read).unwrap_or(u64::MAX);
-    }
-    Ok((size, hex::encode(hasher.finalize())))
-}
-
 async fn send_move(
     socket: &UdpSocket,
     sealer: &InputSealer,
@@ -600,87 +489,13 @@ fn now_ms() -> u32 {
 async fn connect() -> Result<(ClientControl, TargetRecord, SessionKeys)> {
     let identity = load_or_create_identity()?;
     let target = load_target()?;
-    let public = identity.public();
-    let device_id = hex::encode(public.fingerprint());
-
-    let (ws, _) = connect_async(&target.url)
-        .await
-        .with_context(|| format!("connect {}", target.url))?;
-    let (mut sink, mut source) = ws.split();
-
-    send_plain(
-        &mut sink,
-        &ControlMessage::Hello(Hello {
-            proto: PROTOCOL_VERSION,
-            device_id: device_id.clone(),
-            name: "PC edge".to_owned(),
-            capabilities: 0b11,
-            identity: Some(STANDARD.encode(public.to_bytes())),
-        }),
-    )
-    .await?;
-
-    let hello_ok = match recv_plain(&mut source, std::time::Duration::from_secs(20)).await? {
-        ControlMessage::HelloOk(hello) => hello,
-        ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
-        other => bail!("expected hello_ok, got {other:?}"),
-    };
-    if hello_ok.device_id != target.device_id {
-        bail!("target device id changed");
-    }
-    let seen = PublicIdentity::from_bytes(&STANDARD.decode(&hello_ok.identity)?)
-        .map_err(|error| anyhow!(error))?;
-    let expected_signing: [u8; 32] = STANDARD
-        .decode(&target.signing)?
-        .as_slice()
-        .try_into()
-        .map_err(|_| anyhow!("stored signing key must be 32 bytes"))?;
-    if seen.signing != expected_signing {
-        bail!("target identity changed since pairing");
-    }
-
-    let challenge = match recv_plain(&mut source, std::time::Duration::from_secs(20)).await? {
-        ControlMessage::AuthChallenge(challenge) => challenge,
-        ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
-        other => bail!("expected auth_challenge, got {other:?}"),
-    };
-    let nonce = STANDARD.decode(&challenge.nonce).context("nonce")?;
-    let target_ephemeral: [u8; 32] = STANDARD
-        .decode(&challenge.ephemeral)
-        .context("target ephemeral")?
-        .as_slice()
-        .try_into()
-        .map_err(|_| anyhow!("ephemeral must be 32 bytes"))?;
-
-    let ephemeral = Ephemeral::generate();
-    let controller_ephemeral = ephemeral.public();
-    let transcript = auth_transcript(
-        &device_id,
+    let (control, keys) = connect_controller(
+        &identity,
         &target.device_id,
-        &nonce,
-        &controller_ephemeral,
-        &target_ephemeral,
-    );
-    let signature = identity.sign(&transcript);
-
-    send_plain(
-        &mut sink,
-        &ControlMessage::AuthResponse(AuthResponse {
-            device_id: device_id.clone(),
-            signature: STANDARD.encode(signature),
-            ephemeral: STANDARD.encode(controller_ephemeral),
-        }),
+        &target.signing,
+        &target.url,
+        "PC edge",
     )
     .await?;
-
-    match recv_plain(&mut source, std::time::Duration::from_secs(20)).await? {
-        ControlMessage::AuthOk(ok) if ok.device_id == target.device_id => {}
-        ControlMessage::Error(error) => bail!("target error: {} {}", error.code, error.message),
-        other => bail!("expected auth_ok, got {other:?}"),
-    }
-
-    let shared = ephemeral.agree(&target_ephemeral);
-    let keys = derive_session(&shared, &transcript);
-    let control = SealedControl::new(sink, source, &keys, Role::Controller);
     Ok((control, target, keys))
 }

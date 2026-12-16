@@ -59,22 +59,12 @@ public struct InputDatagramSealer {
 
     public func seal(_ packet: InputPacket) throws -> Data {
         let header = packet.encoded()
-        let nonce = try ChaChaPoly.Nonce(data: nonceBytes(packet.sequence))
+        let nonce = try ChaChaPoly.Nonce(data: streamNonce(packet.sequence))
         let box = try ChaChaPoly.seal(Data(), using: key, nonce: nonce, authenticating: header)
         var out = header
         out.append(box.ciphertext)
         out.append(box.tag)
         return out
-    }
-
-    private func nonceBytes(_ sequence: UInt32) -> Data {
-        var bytes = [UInt8](repeating: 0, count: 12)
-        withUnsafeBytes(of: UInt64(sequence).littleEndian) { raw in
-            for index in 0 ..< 8 {
-                bytes[4 + index] = raw[index]
-            }
-        }
-        return Data(bytes)
     }
 }
 

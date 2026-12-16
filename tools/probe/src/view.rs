@@ -1,7 +1,7 @@
 //! Request an MJPEG view from the target and save frames.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use meshlink_net::input::InputSealer;
@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::session;
 
-pub async fn run(frames: u32, seconds: u64, codec: &str, out: &PathBuf) -> Result<()> {
+pub async fn run(frames: u32, out: &PathBuf) -> Result<()> {
     std::fs::create_dir_all(out).with_context(|| format!("create {}", out.display()))?;
     let (mut control, target, keys) = session::connect().await?;
     let parsed = Url::parse(&target.url).context("target url")?;
@@ -42,7 +42,8 @@ pub async fn run(frames: u32, seconds: u64, codec: &str, out: &PathBuf) -> Resul
         .send(&ControlMessage::VideoStart(VideoStart {
             fps: 10,
             quality: 70,
-            codec: codec.to_owned(),
+            codec: "mjpeg".to_owned(),
+            display: 0,
         }))
         .await?;
 
@@ -54,29 +55,6 @@ pub async fn run(frames: u32, seconds: u64, codec: &str, out: &PathBuf) -> Resul
 
     let mut opener = MediaOpener::new(&keys.media_s2c);
     let mut buffer = vec![0_u8; 65_535];
-
-    if codec.eq_ignore_ascii_case("h264") {
-        let deadline = Instant::now() + Duration::from_secs(seconds.max(1));
-        let mut stream = Vec::new();
-        while Instant::now() < deadline {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            match tokio::time::timeout(remaining, socket.recv_from(&mut buffer)).await {
-                Ok(Ok((length, _))) => {
-                    if let Ok((_header, payload)) = opener.open(&buffer[..length]) {
-                        stream.extend_from_slice(&payload);
-                    }
-                }
-                _ => break,
-            }
-        }
-        let path = out.join("stream.h264");
-        std::fs::write(&path, &stream)?;
-        control
-            .send(&ControlMessage::VideoStop(VideoStop {}))
-            .await?;
-        println!("h264 stream: {} bytes -> {}", stream.len(), path.display());
-        return Ok(());
-    }
 
     let mut pending = Vec::new();
     let mut saved = 0_u32;

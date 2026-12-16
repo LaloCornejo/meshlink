@@ -119,14 +119,6 @@ struct PingOut: Encodable {
     }
 }
 
-struct PongIn: Decodable {
-    let tsMS: UInt64
-
-    enum CodingKeys: String, CodingKey {
-        case tsMS = "ts_ms"
-    }
-}
-
 struct WireError: Decodable {
     let code: String
     let message: String

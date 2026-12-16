@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MeshlinkKit
 
 /// Assembles sealed MJPEG fragments and decodes frames off the main actor.
 ///

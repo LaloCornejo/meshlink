@@ -131,19 +131,18 @@ where
         .context("send frame")
 }
 
-/// Reply to a ping with a pong and report whether the message was handled.
-pub async fn handle_keepalive<Si>(sink: &mut Si, message: &ControlMessage) -> Result<bool>
+/// Send an error frame and ignore send failures.
+pub async fn send_error<Si>(sink: &mut Si, code: &str, message: &str)
 where
     Si: Sink<Message> + Unpin,
     Si::Error: std::error::Error + Send + Sync + 'static,
 {
-    if let ControlMessage::Ping(ping) = message {
-        send_plain(
-            sink,
-            &ControlMessage::Pong(meshlink_proto::Pong { ts_ms: ping.ts_ms }),
-        )
-        .await?;
-        return Ok(true);
-    }
-    Ok(false)
+    let _ = send_plain(
+        sink,
+        &ControlMessage::Error(meshlink_proto::ErrorMsg {
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }),
+    )
+    .await;
 }

@@ -93,19 +93,8 @@ extension PeerBrowser: NetServiceDelegate {
 
     static func parseTxt(_ data: Data?) -> ServiceTxt? {
         guard let data, !data.isEmpty else { return nil }
-        var pairs: [(String, String)] = []
-        var index = data.startIndex
-        while index < data.endIndex {
-            let length = Int(data[index])
-            index = data.index(after: index)
-            guard length > 0, index + length <= data.endIndex else { break }
-            let entry = data[index ..< index + length]
-            index += length
-            guard let string = String(data: entry, encoding: .utf8) else { continue }
-            let parts = string.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            if parts.count == 2 {
-                pairs.append((String(parts[0]), String(parts[1])))
-            }
+        let pairs = NetService.dictionary(fromTXTRecord: data).map { key, value in
+            (key, String(data: value, encoding: .utf8) ?? "")
         }
         return ServiceTxt(pairs: pairs)
     }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import MeshlinkKit
 
 /// Seals MJPEG fragments for the controller's media channel.
 final class MediaSealer {
@@ -29,14 +30,7 @@ final class MediaSealer {
         header[14] = UInt8(payload.count & 0xFF)
         header[15] = UInt8((payload.count >> 8) & 0xFF)
 
-        var nonceBytes = [UInt8](repeating: 0, count: 12)
-        let value = UInt64(sequence).littleEndian
-        withUnsafeBytes(of: value) { raw in
-            for index in 0 ..< 8 {
-                nonceBytes[4 + index] = raw[index]
-            }
-        }
-        guard let nonce = try? ChaChaPoly.Nonce(data: Data(nonceBytes)) else {
+        guard let nonce = try? ChaChaPoly.Nonce(data: streamNonce(sequence)) else {
             return nil
         }
         guard let box = try? ChaChaPoly.seal(

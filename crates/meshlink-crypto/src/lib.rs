@@ -262,12 +262,6 @@ impl Sealer {
         out.extend_from_slice(&ciphertext);
         Ok(out)
     }
-
-    /// Current counter. Useful for diagnostics.
-    #[must_use]
-    pub fn counter(&self) -> u64 {
-        self.counter
-    }
 }
 
 /// Open a sealed stream and reject replays.

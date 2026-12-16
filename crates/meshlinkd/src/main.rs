@@ -10,6 +10,7 @@ mod pairing;
 mod rate_limit;
 mod store;
 mod target;
+mod util;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -85,6 +86,7 @@ enum Command {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
+        .with_ansi(std::env::var_os("NO_COLOR").is_none())
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
@@ -117,14 +119,6 @@ async fn main() -> Result<()> {
                     "granted"
                 } else {
                     "MISSING: add this binary in System Settings > Privacy & Security > Accessibility"
-                }
-            );
-            println!(
-                "ffmpeg       {}",
-                if meshlink_capture::ffmpeg_available() {
-                    "available"
-                } else {
-                    "missing"
                 }
             );
             println!(

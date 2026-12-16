@@ -60,9 +60,6 @@ pub fn warp_cursor_home() {
     pointer_smoother().reset();
 }
 
-/// No-op on Windows.
-pub fn open_accessibility_settings() {}
-
 /// All active displays, primary first.
 #[must_use]
 #[allow(clippy::cast_sign_loss)]

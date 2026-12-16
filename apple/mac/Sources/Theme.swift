@@ -65,39 +65,6 @@ struct Hairline: View {
     }
 }
 
-/// A small orrery: two orbits and one travelling light.
-struct OrbitalMark: View {
-    var body: some View {
-        Canvas { context, size in
-            let outer = CGRect(x: 1, y: 4, width: size.width - 2, height: size.height - 8)
-            context.stroke(
-                Path(ellipseIn: outer),
-                with: .color(Theme.ion.opacity(0.75)),
-                lineWidth: 1
-            )
-
-            let inner = CGRect(
-                x: size.width * 0.27,
-                y: size.height * 0.22,
-                width: size.width * 0.46,
-                height: size.height * 0.46
-            )
-            context.stroke(
-                Path(ellipseIn: inner),
-                with: .color(Theme.text.opacity(0.35)),
-                lineWidth: 0.8
-            )
-
-            let core = CGRect(x: size.width / 2 - 1.4, y: size.height / 2 - 1.4, width: 2.8, height: 2.8)
-            context.fill(Path(ellipseIn: core), with: .color(Theme.ion))
-
-            let moon = CGRect(x: size.width - 3.6, y: size.height / 2 - 1, width: 2, height: 2)
-            context.fill(Path(ellipseIn: moon), with: .color(Theme.ion.opacity(0.9)))
-        }
-        .drawingGroup()
-    }
-}
-
 /// A small drag handle for the custom header. The canvas stays clickable.
 final class WindowDragView: NSView {
     override var mouseDownCanMoveWindow: Bool { true }

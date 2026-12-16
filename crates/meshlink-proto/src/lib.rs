@@ -12,14 +12,12 @@ pub const PROTOCOL_VERSION: u16 = 1;
 pub const SERVICE_TYPE: &str = "_meshlink._tcp.local.";
 pub const CONTROL_PORT: u16 = 47800;
 pub const DATA_PORT: u16 = 47801;
-pub const MAX_CONTROL_FRAME: usize = 1024 * 1024;
 pub const INPUT_MAGIC: u16 = 0x4D4C;
 pub const INPUT_HEADER_LEN: usize = 20;
 pub const MEDIA_MAGIC: u16 = 0x4D44;
 pub const MEDIA_HEADER_LEN: usize = 16;
 pub const MAX_MEDIA_FRAGMENT: usize = 1200;
 pub const MEDIA_STREAM_VIDEO: u8 = 1;
-pub const MEDIA_FLAG_KEYFRAME: u8 = 1;
 pub const MEDIA_FLAG_LAST: u8 = 2;
 
 /// Meters that must match before a decoded visual code is trusted.
@@ -95,7 +93,6 @@ pub enum ControlMessage {
     Button(ButtonEvent),
     Scroll(ScrollEvent),
     Text(TextEvent),
-    ClipboardOffer(ClipboardOffer),
     ClipboardRequest(ClipboardRequest),
     ClipboardData(ClipboardData),
     FileOffer(FileOffer),
@@ -262,13 +259,6 @@ pub struct TextEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClipboardOffer {
-    pub kind: String,
-    pub size: u32,
-    pub sha256: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClipboardRequest {
     pub kind: String,
 }
@@ -371,9 +361,6 @@ pub struct InputPacket {
 pub enum InputKind {
     #[default]
     Move = 0,
-    Scroll = 1,
-    /// Reserved for pressure or future axes.
-    Axis = 2,
 }
 
 impl InputPacket {
@@ -411,8 +398,6 @@ impl InputPacket {
         Ok(Self {
             kind: match bytes[3] {
                 0 => InputKind::Move,
-                1 => InputKind::Scroll,
-                2 => InputKind::Axis,
                 other => return Err(ProtoError::BadKind(other)),
             },
             sequence: u32::from_le_bytes(bytes[4..8].try_into().expect("fixed slice")),

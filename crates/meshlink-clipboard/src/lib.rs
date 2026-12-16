@@ -40,12 +40,6 @@ impl Content {
         hasher.update(self.bytes());
         hasher.finalize().into()
     }
-
-    /// Lowercase hex digest.
-    #[must_use]
-    pub fn digest_hex(&self) -> String {
-        hex::encode(self.digest())
-    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -143,12 +137,9 @@ mod tests {
     #[test]
     fn digest_is_stable_and_distinct() {
         let text = Content::Text("hello".into());
-        assert_eq!(text.digest_hex(), text.digest_hex());
-        assert_ne!(
-            text.digest_hex(),
-            Content::Text("other".into()).digest_hex()
-        );
-        assert_ne!(text.digest_hex(), Content::Png(vec![1, 2, 3]).digest_hex());
+        assert_eq!(text.digest(), text.digest());
+        assert_ne!(text.digest(), Content::Text("other".into()).digest());
+        assert_ne!(text.digest(), Content::Png(vec![1, 2, 3]).digest());
     }
 
     #[test]

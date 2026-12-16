@@ -11,16 +11,17 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use meshlink_crypto::{derive_session, pair_transcript, Ephemeral, Identity, PublicIdentity};
+use meshlink_net::session::{recv_plain, send_error, send_plain};
 use meshlink_proto::{
-    ControlMessage, ErrorMsg, HelloOk, PairBegin, PairCommit, PairingCode, PROTOCOL_VERSION,
+    ControlMessage, HelloOk, PairBegin, PairCommit, PairingCode, PROTOCOL_VERSION,
 };
 use qrcode::render::unicode::Dense1x2;
 use qrcode::QrCode;
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::rate_limit::RateLimiter;
+use crate::util::{decode_fixed, decode_public};
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::WebSocketStream;
 
 use crate::store::{now_secs, PeerStore, StoredPeer};
 
@@ -135,7 +136,8 @@ async fn handle(
         .context("websocket handshake")?;
     let (mut sink, mut source) = ws.split();
 
-    let ControlMessage::Hello(hello) = read(&mut source, Duration::from_secs(20)).await? else {
+    let ControlMessage::Hello(hello) = recv_plain(&mut source, Duration::from_secs(20)).await?
+    else {
         bail!("expected hello");
     };
     if hello.proto != PROTOCOL_VERSION {
@@ -155,7 +157,7 @@ async fn handle(
 
     let target = identity.public();
     let target_public = STANDARD.encode(target.to_bytes());
-    send(
+    send_plain(
         &mut sink,
         &ControlMessage::HelloOk(HelloOk {
             proto: PROTOCOL_VERSION,
@@ -169,7 +171,7 @@ async fn handle(
 
     let ephemeral = Ephemeral::generate();
     let target_ephemeral = ephemeral.public();
-    send(
+    send_plain(
         &mut sink,
         &ControlMessage::PairBegin(PairBegin {
             device_id: device_id.to_owned(),
@@ -180,13 +182,14 @@ async fn handle(
     )
     .await?;
 
-    let ControlMessage::PairProof(proof) = read(&mut source, Duration::from_secs(30)).await? else {
+    let ControlMessage::PairProof(proof) = recv_plain(&mut source, Duration::from_secs(30)).await?
+    else {
         send_error(&mut sink, "pairing", "expected pair proof").await;
         bail!("expected pair proof");
     };
 
-    let controller_ephemeral = decode_key(&proof.ephemeral)?;
-    let signature = decode_signature(&proof.signature)?;
+    let controller_ephemeral = decode_fixed::<32>(&proof.ephemeral)?;
+    let signature = decode_fixed::<64>(&proof.signature)?;
     let transcript = pair_transcript(
         &controller_id,
         device_id,
@@ -215,7 +218,8 @@ async fn handle(
         .await?;
     }
 
-    let ControlMessage::PairCommit(commit) = read(&mut source, Duration::from_secs(120)).await?
+    let ControlMessage::PairCommit(commit) =
+        recv_plain(&mut source, Duration::from_secs(120)).await?
     else {
         send_error(&mut sink, "pairing", "expected commit").await;
         bail!("expected pair commit");
@@ -225,7 +229,7 @@ async fn handle(
         bail!("SAS mismatch");
     }
 
-    send(
+    send_plain(
         &mut sink,
         &ControlMessage::PairCommit(PairCommit {
             sas: session.sas.clone(),
@@ -241,69 +245,6 @@ async fn handle(
         agreement: STANDARD.encode(controller.agreement),
         paired_at: now_secs(),
     }))
-}
-
-async fn read<S>(source: &mut S, timeout: Duration) -> Result<ControlMessage>
-where
-    S: futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
-{
-    let frame = tokio::time::timeout(timeout, source.next())
-        .await
-        .map_err(|_| anyhow!("timed out waiting for a frame"))?
-        .ok_or_else(|| anyhow!("connection closed"))??;
-    match frame {
-        Message::Text(text) => Ok(ControlMessage::from_json(&text)?),
-        Message::Binary(bytes) => Ok(ControlMessage::from_json(std::str::from_utf8(&bytes)?)?),
-        other => bail!("unexpected frame: {other:?}"),
-    }
-}
-
-async fn send(
-    sink: &mut futures_util::stream::SplitSink<WebSocketStream<TcpStream>, Message>,
-    message: &ControlMessage,
-) -> Result<()> {
-    let json = message.to_json()?;
-    sink.send(Message::Text(json.into()))
-        .await
-        .context("send frame")
-}
-
-async fn send_error(
-    sink: &mut futures_util::stream::SplitSink<WebSocketStream<TcpStream>, Message>,
-    code: &str,
-    message: &str,
-) {
-    let _ = send(
-        sink,
-        &ControlMessage::Error(ErrorMsg {
-            code: code.to_owned(),
-            message: message.to_owned(),
-        }),
-    )
-    .await;
-}
-
-fn decode_public(value: &str) -> Result<PublicIdentity> {
-    let bytes = STANDARD.decode(value).context("identity base64")?;
-    PublicIdentity::from_bytes(&bytes).map_err(|error| anyhow!(error))
-}
-
-fn decode_key(value: &str) -> Result<[u8; 32]> {
-    STANDARD
-        .decode(value)
-        .context("key base64")?
-        .as_slice()
-        .try_into()
-        .map_err(|_| anyhow!("key must be 32 bytes"))
-}
-
-fn decode_signature(value: &str) -> Result<[u8; 64]> {
-    STANDARD
-        .decode(value)
-        .context("signature base64")?
-        .as_slice()
-        .try_into()
-        .map_err(|_| anyhow!("signature must be 64 bytes"))
 }
 
 fn new_nonce() -> [u8; 6] {

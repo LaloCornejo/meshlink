@@ -1,13 +1,11 @@
 import Foundation
+import zlib
 
 /// Wire constants shared with the Rust crates.
 public enum MeshlinkProtocol {
-    public static let version: UInt16 = 1
     public static let serviceType = "_meshlink._tcp."
     public static let controlPort: UInt16 = 47800
     public static let dataPort: UInt16 = 47801
-    public static let inputMagic: UInt16 = 0x4D4C
-    public static let inputHeaderLength = 20
 }
 
 /// Parsed Bonjour TXT record.
@@ -146,13 +144,9 @@ public struct PairingCode: Equatable, Sendable {
 
 public enum CRC32 {
     public static func checksum(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFF_FFFF
-        for byte in data {
-            crc ^= UInt32(byte)
-            for _ in 0 ..< 8 {
-                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
-            }
+        guard !data.isEmpty else { return 0 }
+        return data.withUnsafeBytes { raw in
+            UInt32(zlib.crc32(0, raw.bindMemory(to: Bytef.self).baseAddress, uInt(data.count)))
         }
-        return crc ^ 0xFFFF_FFFF
     }
 }

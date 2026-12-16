@@ -24,7 +24,7 @@ Working prototype, 2026-12-11.
 Edge switching works both ways between the Mac and the PC. Pointer, clicks,
 keyboard, scroll, cursor hiding, and return are verified. The Windows side uses
 low-level hooks and must run in the interactive desktop session. The Windows
-GUI lives in `apps/windows/` with clipboard, files, and the screen viewer.
+The Windows GUI lives in `apps/windows-gpui/` with clipboard, files, and the screen viewer.
 Both apps can launch at login. See `PLAN.md`.
 
 ## Layout
@@ -32,8 +32,6 @@ Both apps can launch at login. See `PLAN.md`.
 ```
 crates/            Rust workspace: protocol, crypto, net, input, capture
 apps/windows-gpui/ native Rust GPUI Windows client: tray, pairing, arrangement canvas
-apps/windows/      legacy Tauri v2 Windows client
-apps/desktop/      legacy Tauri v2 shell
 apple/             Swift package: MeshlinkKit, iOS app, native Mac app, probes
 apple/mac/         SwiftUI Mac client: arrangement canvas, discovery
 docs/              protocol, pairing, ADRs
@@ -85,13 +83,6 @@ open /Applications/meshlink.app
 Click the Accessibility row in the app. The first run imports the old Rust
 identity and peer store, so an already-paired phone keeps working. A rebuild
 changes the ad-hoc signature; grant Accessibility again.
-
-Desktop icon, when the artwork changes:
-
-```sh
-swift tools/icon/make_icon.swift apps/desktop/app-icon.png
-cd apps/desktop && npx tauri icon ./app-icon.png
-```
 
 ## Run the M0 probe
 
@@ -148,13 +139,6 @@ The target needs Screen Recording permission. The probe saves JPEG frames and
 prints their size. The Mac and Windows viewers can select a display when the
 target reports more than one.
 
-Hardware H.264, which needs ffmpeg with `h264_videotoolbox`:
-
-```sh
-cargo run -p meshlink-probe -- view --codec h264 --seconds 6 --out /tmp/meshlink-h264
-ffprobe /tmp/meshlink-h264/stream.h264
-```
-
 The probe has no viewer. The Mac, Windows, and iOS apps show the live view.
 
 ## Clipboard and files (M5)
@@ -209,7 +193,7 @@ The app starts `meshlinkd.exe` as a sidecar without a console. `MESHLINKD_BIN`
 overrides the engine path. The pairing listener uses port 47802 so the target
 keeps running on 47800. Logs persist to `%APPDATA%\meshlink\meshlink\data\meshlink.log`.
 The installer is unsigned until a code-signing certificate is configured, so
-SmartScreen warns on first launch. `apps/windows/` remains the legacy Tauri shell.
+SmartScreen warns on first launch.
 
 ## macOS client
 

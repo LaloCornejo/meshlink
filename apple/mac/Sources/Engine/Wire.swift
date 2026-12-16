@@ -241,11 +241,6 @@ struct OutVideoStop: Encodable {
     let t = "video_stop"
 }
 
-struct OutClipboardRequest: Encodable {
-    let t = "clipboard_request"
-    let kind: String
-}
-
 struct OutClipboardData: Encodable {
     let t = "clipboard_data"
     let kind: String
@@ -453,19 +448,6 @@ struct OutPairProof: Encodable {
     let ephemeral: String
     let signature: String
 }
-
-extension Data {
-    init?(base64URL value: String) {
-        var text = value
-            .replacingOccurrences(of: "-", with: "+")
-            .replacingOccurrences(of: "_", with: "/")
-        while text.count % 4 != 0 {
-            text.append("=")
-        }
-        self.init(base64Encoded: text)
-    }
-}
-
 
 struct OutLeaseRequest: Encodable {
     let t = "lease_request"

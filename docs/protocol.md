@@ -179,7 +179,7 @@ payload[length] | tag[16]
 ```
 
 - Kind 0: MJPEG frame fragment.
-- Kind 1: H.264 NAL fragment.
+- Kind 1 is reserved.
 - Flags bit 0: keyframe.
 - Flags bit 1: last fragment of a frame.
 - Fragment payload at most 1,200 bytes.

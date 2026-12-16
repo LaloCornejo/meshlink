@@ -66,33 +66,9 @@ pub fn list() -> Vec<MonitorView> {
             1.0
         };
 
-        let device = String::from_utf16_lossy(
-            &info.szDevice[..info
-                .szDevice
-                .iter()
-                .position(|unit| *unit == 0)
-                .unwrap_or(info.szDevice.len())],
-        );
-        let number = device
-            .chars()
-            .rev()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect::<String>()
-            .parse::<u32>()
-            .ok()
-            .filter(|value| *value > 0)
-            .unwrap_or_else(|| u32::try_from(output.len() + 1).unwrap_or(1));
-
         output.push(MonitorView {
-            id: if device.is_empty() {
-                format!("display-{number}")
-            } else {
-                device
-            },
-            name: format!("Display {number}"),
+            id: String::new(),
+            name: String::new(),
             x: info.monitorInfo.rcMonitor.left,
             y: info.monitorInfo.rcMonitor.top,
             width: u32::try_from(

@@ -1688,7 +1688,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "arboard",
- "hex",
  "image",
  "sha2",
  "windows 0.101.0",
@@ -1727,17 +1726,17 @@ name = "meshlink-net"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "chacha20poly1305",
  "futures-util",
  "hex",
  "mdns-sd",
  "meshlink-crypto",
  "meshlink-proto",
- "serde_json",
- "thiserror",
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -1758,7 +1757,6 @@ dependencies = [
  "sha2",
  "tokio",
  "tokio-tungstenite",
- "tracing",
  "tracing-subscriber",
  "url",
 ]

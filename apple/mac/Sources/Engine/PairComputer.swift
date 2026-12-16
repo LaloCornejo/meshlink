@@ -233,25 +233,9 @@ final class PairComputerSession: ObservableObject {
     private func parse(
         _ raw: String
     ) throws -> (url: URL, code: PairingCode, host: String, targetPort: UInt16) {
-        guard
-            let components = URLComponents(string: raw),
-            components.scheme == "meshlink"
-        else {
+        guard let link = PairingLink(raw: raw), let url = link.webSocketURL else {
             throw PairComputerError.badLink
         }
-        let items = components.queryItems ?? []
-        let map = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
-        guard
-            let host = map["h"], !host.isEmpty,
-            let portText = map["p"], let pairPort = UInt16(portText),
-            let encoded = map["d"],
-            let codeData = Data(base64URL: encoded),
-            let code = PairingCode(bytes: codeData),
-            let url = URL(string: "ws://\(host):\(pairPort)")
-        else {
-            throw PairComputerError.badLink
-        }
-        let targetPort = map["tp"].flatMap(UInt16.init) ?? pairPort
-        return (url, code, host, targetPort)
+        return (url, link.code, link.host, link.targetPort)
     }
 }

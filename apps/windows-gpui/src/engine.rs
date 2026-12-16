@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::parse::{self, Event, Source};
 use crate::state::{
-    self, ActivityView, AppState, CONTROL_PORT, LogLine, MacView, PAIRING_PORT, PairKind,
+    self, AppState, CONTROL_PORT, LogLine, MacView, PAIRING_PORT, PairKind,
     PairPhase, PairingView, PeerView, Status,
 };
 
@@ -107,12 +107,6 @@ fn pump<R: Read + Send + 'static>(
     generation: u64,
 ) {
     for line in BufReader::new(reader).lines().map_while(Result::ok) {
-        let trimmed = line.trim();
-        if trimmed.starts_with("video-frame ") {
-            // Screen frames are not rendered in the GPUI shell yet; skip the
-            // large base64 payload instead of putting it in the activity log.
-            continue;
-        }
         let Some(text) = parse::clean(&line) else {
             continue;
         };
@@ -680,7 +674,6 @@ pub fn status(state: &Arc<AppState>) -> Status {
             platform: state::infer_platform(&peer.name),
             device_id: peer.device_id,
             name: peer.name,
-            paired_at: peer.paired_at,
         })
         .collect();
 
@@ -703,43 +696,18 @@ pub fn status(state: &Arc<AppState>) -> Status {
 
     Status {
         name: state.name.clone(),
-        platform: std::env::consts::OS.to_owned(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
         device_id,
-        data_dir: state::data_dir().display().to_string(),
-        engine_path: engine
-            .as_ref()
-            .map(|path| path.display().to_string())
-            .unwrap_or_default(),
         engine_present: engine.is_some(),
         target_running,
         edge_running,
         edge_side: layout.resolved_side.clone(),
-        edge_override: layout.edge_override.clone(),
         monitors: crate::monitors::list(),
         peers,
         mac,
         pairing,
         last_line,
         launch_at_login: crate::startup::enabled(),
-    }
-}
-
-pub fn activity(state: &Arc<AppState>, since: u64) -> ActivityView {
-    match state.log.lock() {
-        Ok(log) => ActivityView {
-            lines: log
-                .lines
-                .iter()
-                .filter(|line| line.seq > since)
-                .cloned()
-                .collect(),
-            next: log.lines.back().map_or(since, |line| line.seq),
-        },
-        Err(_) => ActivityView {
-            lines: Vec::new(),
-            next: since,
-        },
     }
 }
 

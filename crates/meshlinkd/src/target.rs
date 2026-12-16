@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,20 +16,20 @@ use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use futures_util::StreamExt;
-use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, Identity, PublicIdentity};
+use meshlink_crypto::{auth_transcript, derive_session, Ephemeral, Identity};
 use meshlink_input::{accessibility_trusted, Injector};
 use meshlink_net::input::InputOpener;
 use meshlink_net::media::MediaSealer;
-use meshlink_net::session::{recv_plain, send_plain, Role, SealedControl};
+use meshlink_net::session::{recv_plain, send_error, send_plain, Role, SealedControl};
 use meshlink_proto::{
     AuthChallenge, AuthOk, ClipboardData, ControlMessage, DisplayList, ErrorMsg, FileAccept,
     FileDone, HelloOk, InputKind, LeaseDenied, LeaseGrant, MediaHeader, Pong, MAX_MEDIA_FRAGMENT,
     MEDIA_FLAG_LAST, PROTOCOL_VERSION,
 };
-use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use crate::rate_limit::RateLimiter;
+use crate::util::{decode_fixed, decode_public, hash_file};
 
 use crate::store::{self, PeerStore, StoredPeer};
 
@@ -241,7 +241,10 @@ pub async fn run(name: String, port: u16) -> Result<()> {
             .ok()
             .flatten();
         if let Some(wait) = retry {
-            println!("session from {addr} rate limited for {}s", wait.as_secs().max(1));
+            println!(
+                "session from {addr} rate limited for {}s",
+                wait.as_secs().max(1)
+            );
             drop(tcp);
             continue;
         }
@@ -739,17 +742,10 @@ where
                     let fps = video.fps.clamp(1, 30);
                     let quality = video.quality.clamp(10, 90);
                     let display = video.display;
-                    println!(
-                        "video started at {fps} fps, quality {quality}, display {display}, codec {}",
-                        video.codec
-                    );
-                    if video.codec.eq_ignore_ascii_case("h264") {
-                        tokio::spawn(h264_loop(socket, source, key, fps, quality, stop));
-                    } else {
-                        tokio::spawn(video_loop(
-                            socket, source, key, fps, quality, display, stop,
-                        ));
-                    }
+                    println!("video started at {fps} fps, quality {quality}, display {display}");
+                    tokio::spawn(video_loop(
+                        socket, source, key, fps, quality, display, stop,
+                    ));
                 } else {
                     meshlink_capture::request_screen_recording();
                     control
@@ -788,83 +784,6 @@ where
             }
         }
     }
-}
-
-#[allow(clippy::cast_possible_truncation)]
-async fn h264_loop(
-    socket: Arc<UdpSocket>,
-    last_source: Arc<Mutex<Option<SocketAddr>>>,
-    key: [u8; 32],
-    fps: u8,
-    quality: u8,
-    stop: Arc<AtomicBool>,
-) {
-    let bitrate = u32::from(quality) * 60;
-    let (mut child, stdout) = match meshlink_capture::start_h264(fps, bitrate) {
-        Ok(pair) => pair,
-        Err(error) => {
-            println!("cannot start h264: {error:#}");
-            return;
-        }
-    };
-
-    let (sender, mut receiver) = tokio::sync::mpsc::channel::<Vec<u8>>(16);
-    std::thread::spawn(move || {
-        let mut reader = BufReader::new(stdout);
-        let mut buffer = vec![0_u8; 8192];
-        loop {
-            match reader.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(count) => {
-                    if sender.blocking_send(buffer[..count].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-    });
-
-    let sealer = MediaSealer::new(&key);
-    let mut sequence = 1_u32;
-    loop {
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        match tokio::time::timeout(Duration::from_millis(200), receiver.recv()).await {
-            Ok(Some(chunk)) => {
-                let address = *last_source.lock().expect("last source");
-                if let Some(address) = address {
-                    let timestamp = now_ms_u32();
-                    let mut offset = 0_usize;
-                    while offset < chunk.len() {
-                        let end = (offset + MAX_MEDIA_FRAGMENT).min(chunk.len());
-                        let last = end == chunk.len();
-                        let header = MediaHeader {
-                            kind: 1,
-                            flags: if last { MEDIA_FLAG_LAST } else { 0 },
-                            sequence,
-                            timestamp_ms: timestamp,
-                            length: u16::try_from(end - offset).expect("fragment length"),
-                        };
-                        if let Ok(datagram) = sealer.seal(&header, &chunk[offset..end]) {
-                            let _ = socket.send_to(&datagram, address).await;
-                        }
-                        sequence = sequence.wrapping_add(1);
-                        if sequence == 0 {
-                            sequence = 1;
-                        }
-                        offset = end;
-                    }
-                }
-            }
-            Ok(None) => break,
-            Err(_) => {}
-        }
-    }
-
-    let _ = child.kill();
-    let _ = child.wait();
-    println!("h264 stopped");
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -947,17 +866,7 @@ struct Transfer {
 }
 
 fn hash_path(path: &Path) -> Result<String> {
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 65_536];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(hex::encode(hasher.finalize()))
+    Ok(hash_file(path)?.1)
 }
 
 fn unique_path(path: PathBuf) -> PathBuf {
@@ -1007,35 +916,6 @@ fn count(events: u64, peer: &StoredPeer) -> u64 {
         println!("{next} input events from {}", peer.name);
     }
     next
-}
-
-async fn send_error<Si>(sink: &mut Si, code: &str, message: &str)
-where
-    Si: futures_util::Sink<tokio_tungstenite::tungstenite::Message> + Unpin,
-    Si::Error: std::error::Error + Send + Sync + 'static,
-{
-    let _ = send_plain(
-        sink,
-        &ControlMessage::Error(ErrorMsg {
-            code: code.to_owned(),
-            message: message.to_owned(),
-        }),
-    )
-    .await;
-}
-
-fn decode_public(value: &str) -> Result<PublicIdentity> {
-    let bytes = STANDARD.decode(value).context("identity base64")?;
-    PublicIdentity::from_bytes(&bytes).map_err(|error| anyhow!(error))
-}
-
-fn decode_fixed<const N: usize>(value: &str) -> Result<[u8; N]> {
-    STANDARD
-        .decode(value)
-        .context("base64")?
-        .as_slice()
-        .try_into()
-        .map_err(|_| anyhow!("expected {N} bytes"))
 }
 
 #[cfg(test)]

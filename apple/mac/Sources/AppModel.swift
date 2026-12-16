@@ -28,7 +28,6 @@ final class AppModel: ObservableObject {
     @Published var edgeState: EdgeClient.State = .idle
     @Published var edgePlateID: String?
     @Published var edgeNotice: String?
-    @Published var clipboardNotice: String?
     @Published var fileNotice: String?
     @Published var screenOpen = false
     @Published var screenFrame: NSImage?
@@ -369,9 +368,6 @@ final class AppModel: ObservableObject {
         client.onLayout = { [weak self] layout in
             self?.applyRemoteLayout(layout)
         }
-        client.onClipboard = { [weak self] message in
-            self?.clipboardNotice = message
-        }
         client.onNotice = { [weak self] message in
             self?.edgeNotice = message
         }
@@ -424,14 +420,6 @@ final class AppModel: ObservableObject {
         startEdge(for: plate)
     }
 
-    func sendClipboard() {
-        guard let edgeClient else {
-            clipboardNotice = "Start edge control first."
-            return
-        }
-        edgeClient.sendClipboard()
-    }
-
     func openScreen() {
         guard let edgeClient else {
             edgeNotice = "Start edge control first."
@@ -479,14 +467,6 @@ final class AppModel: ObservableObject {
             guard response == .OK, let url = panel.url else { return }
             edgeClient.sendFile(url)
         }
-    }
-
-    func fetchClipboard() {
-        guard let edgeClient else {
-            clipboardNotice = "Start edge control first."
-            return
-        }
-        edgeClient.fetchClipboard()
     }
 
     func stopEdge() {

@@ -1,4 +1,3 @@
-import AVFoundation
 import CryptoKit
 import Foundation
 import MeshlinkKit
@@ -39,14 +38,10 @@ final class RemoteInputModel: ObservableObject {
     private let control: SealedChannel
     private let udp: UDPInputSender
     private let mediaKey: Data
-    private let h264Decoder = H264Decoder()
-    private let useH264: Bool
     private let mediaPipeline: MediaPipeline
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private var currentQuality: UInt8 = 55
     private var lastFrameAt = Date()
-    private var lastVideoFrameAt = Date()
-    private var videoWatchdog: Task<Void, Never>?
     private var frameCounter = 0
     private var frameIntervalTotal: TimeInterval = 0
     private var hardwareModifiers: Set<UInt16> = []
@@ -64,7 +59,6 @@ final class RemoteInputModel: ObservableObject {
         self.control = remote.control
         self.udp = UDPInputSender(host: remote.peer.host, key: remote.inputKey)
         self.mediaKey = remote.mediaKey
-        self.useH264 = remote.capabilities & 0b100 != 0
         self.mediaPipeline = MediaPipeline(key: remote.mediaKey)
         let pipeline = self.mediaPipeline
         self.udp.onMedia = { data in
@@ -72,16 +66,12 @@ final class RemoteInputModel: ObservableObject {
         }
         self.udp.start()
         self.feedback.prepare()
-        self.h264Decoder.onNeedsRestart = { [weak self] in
-            self?.restartVideoForRecovery()
-        }
         self.mediaPipeline.onFrame = { [weak self] kind, timestamp, data in
             Task { @MainActor in
                 self?.handleFrame(kind: kind, timestamp: timestamp, data: data)
             }
         }
         startVideo(quality: 55)
-        startVideoWatchdog()
         startKeepalive()
         startLease()
     }
@@ -93,8 +83,6 @@ final class RemoteInputModel: ObservableObject {
         reader = nil
         leaseTask?.cancel()
         leaseTask = nil
-        videoWatchdog?.cancel()
-        videoWatchdog = nil
         if ownsLease, lease != 0 {
             let ending = lease
             Task {
@@ -103,7 +91,6 @@ final class RemoteInputModel: ObservableObject {
         }
         ownsLease = false
         frame = nil
-        h264Decoder.reset()
         mediaPipeline.reset()
         Task {
             try? await control.send(try WireCodec.encode(VideoStopOut()))
@@ -185,9 +172,7 @@ final class RemoteInputModel: ObservableObject {
     private func startVideo(quality: UInt8) {
         currentQuality = quality
         mediaPipeline.reset()
-        h264Decoder.reset()
         lastFrameAt = Date()
-        lastVideoFrameAt = Date()
         frameCounter = 0
         frameIntervalTotal = 0
         udp.sendMove(
@@ -195,14 +180,13 @@ final class RemoteInputModel: ObservableObject {
             x: normalized(cursor.x),
             y: normalized(cursor.y)
         )
-        let codec = useH264 ? "h264" : "mjpeg"
         Task {
             try? await control.send(
                 try WireCodec.encode(
                     VideoStartOut(
                         fps: 15,
                         quality: quality,
-                        codec: codec,
+                        codec: "mjpeg",
                         display: 0
                     )
                 )
@@ -210,14 +194,8 @@ final class RemoteInputModel: ObservableObject {
         }
     }
 
-    var showsH264: Bool { useH264 }
-    var videoLayer: AVSampleBufferDisplayLayer { h264Decoder.layer }
-
     private func handleFrame(kind: UInt8, timestamp: UInt32, data: Data) {
-        lastVideoFrameAt = Date()
-        if kind == 1 {
-            h264Decoder.decode(data, timestampMS: timestamp)
-        } else if let image = UIImage(data: data) {
+        if kind == 0, let image = UIImage(data: data) {
             frame = image
         }
         let now = Date()
@@ -235,24 +213,6 @@ final class RemoteInputModel: ObservableObject {
                 startVideo(quality: min(currentQuality + 5, 70))
             }
         }
-    }
-
-    private func startVideoWatchdog() {
-        videoWatchdog?.cancel()
-        videoWatchdog = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard let self, !Task.isCancelled, self.useH264 else { continue }
-                if Date().timeIntervalSince(self.lastVideoFrameAt) > 1.6 {
-                    self.restartVideoForRecovery()
-                }
-            }
-        }
-    }
-
-    private func restartVideoForRecovery() {
-        guard useH264 else { return }
-        startVideo(quality: currentQuality)
     }
 
     private func lostLease() {

@@ -1,7 +1,7 @@
 # meshlink Windows client (GPUI)
 
 Native Rust Cargo app for Windows, built on [GPUI](https://github.com/zed-industries/gpui).
-It replaces the Tauri webview shell.
+It replaces the former Tauri webview shell.
 
 ## Build
 
@@ -33,13 +33,12 @@ SmartScreen warns on first run.
 
 ## Audit changes
 
-- Startup Run-key state is refreshed by a watcher thread instead of being cached for the whole process.
+- The launch-at-login toggle reads the Run key once at startup and writes it directly through the Windows registry API when toggled.
 - Authentication and pairing listeners rate-limit failed peers with exponential backoff.
 - `meshlinkd edge --edge` accepts only `left`, `right`, `top`, or `bottom`; the arrangement canvas
   resolves all four edges including bottom.
 - Dev scripts that schedule tasks must unregister the task after each run.
 
-## Not yet ported from the Tauri shell
+## Shell notes
 
-- The in-window Mac screen viewer (`video-frame` output) is skipped by the engine pump for now.
-- Clipboard sync and screen commands remain driven by the edge process; there are no dedicated UI buttons, matching the automatic Tauri workflow.
+- Clipboard sync and screen commands remain driven by the edge process; there are no dedicated UI buttons.

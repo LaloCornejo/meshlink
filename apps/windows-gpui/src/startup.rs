@@ -1,15 +1,13 @@
 //! Launch at login through the per-user Run key.
 
-use std::path::PathBuf;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use crate::state::AppState;
 
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
 const VALUE: &str = "meshlink";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
@@ -17,8 +15,9 @@ static LOADED: AtomicBool = AtomicBool::new(false);
 
 /// Command stored in the Run key. `--minimized` keeps the window in the tray
 /// during sign-in.
+#[cfg(windows)]
 pub fn command() -> String {
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("meshlink.exe"));
+    let exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("meshlink.exe"));
     format!("\"{}\" --minimized", exe.display())
 }
 
@@ -97,23 +96,6 @@ fn query_entry() -> Option<String> {
 
 #[cfg(not(windows))]
 fn query_entry() -> Option<String> {
-    let output = Command::new("reg")
-        .args(["query", RUN_KEY, "/v", VALUE])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        let Some((_, value)) = line.split_once("REG_SZ") else {
-            continue;
-        };
-        let value = value.trim();
-        if !value.is_empty() {
-            return Some(value.to_owned());
-        }
-    }
     None
 }
 
@@ -171,33 +153,8 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub fn set_enabled(enabled: bool) -> Result<(), String> {
-    let status = if enabled {
-        Command::new("reg")
-            .args([
-                "add",
-                RUN_KEY,
-                "/v",
-                VALUE,
-                "/t",
-                "REG_SZ",
-                "/d",
-                &command(),
-                "/f",
-            ])
-            .status()
-    } else {
-        Command::new("reg")
-            .args(["delete", RUN_KEY, "/v", VALUE, "/f"])
-            .status()
-    }
-    .map_err(|error| error.to_string())?;
-    if enabled && !status.success() {
-        return Err(format!("reg add exited with {status}"));
-    }
-    ENABLED.store(enabled, Ordering::SeqCst);
-    LOADED.store(true, Ordering::SeqCst);
-    Ok(())
+pub fn set_enabled(_enabled: bool) -> Result<(), String> {
+    Err("launch at login is only supported on Windows".to_owned())
 }
 
 /// Release builds opt in once. The marker keeps a later manual disable.

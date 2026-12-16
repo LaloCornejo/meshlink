@@ -9,10 +9,6 @@ const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 static LOCK: Mutex<()> = Mutex::new(());
 
-pub fn log_path() -> std::path::PathBuf {
-    crate::state::data_dir().join("meshlink.log")
-}
-
 fn timestamp() -> String {
     time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)

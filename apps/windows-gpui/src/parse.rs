@@ -33,10 +33,9 @@ pub enum Event {
     PeerOffline,
 }
 
-/// Remove terminal color codes, blank lines, and QR block art.
+/// Remove blank lines and QR block art.
 pub fn clean(line: &str) -> Option<String> {
-    let stripped = strip_ansi(line);
-    let trimmed = stripped.trim();
+    let trimmed = line.trim();
     if trimmed.is_empty() {
         return None;
     }
@@ -119,36 +118,13 @@ fn parse_peer_id(value: &str) -> Option<String> {
     Some(id.trim_end_matches(')').trim().to_owned())
 }
 
-fn strip_ansi(input: &str) -> String {
-    let mut output = String::with_capacity(input.len());
-    let mut characters = input.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character == '\u{1b}' && characters.peek() == Some(&'[') {
-            characters.next();
-            for next in characters.by_ref() {
-                if ('@'..='~').contains(&next) {
-                    break;
-                }
-            }
-            continue;
-        }
-        if character != '\r' {
-            output.push(character);
-        }
-    }
-    output
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn drops_qr_and_ansi() {
-        assert_eq!(
-            clean("\u{1b}[32m  waiting\u{1b}[0m"),
-            Some("waiting".to_owned())
-        );
+    fn drops_qr_blank_lines() {
+        assert_eq!(clean("  waiting  "), Some("waiting".to_owned()));
         assert_eq!(clean("  ▄▄▄▄▄  "), None);
         assert_eq!(clean("   "), None);
     }

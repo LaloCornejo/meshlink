@@ -391,7 +391,7 @@ impl AppView {
         let link_input = cx.new(|cx| TextInput::new("meshlink://pair?v=1&h=...", cx));
         let file_input = cx.new(|cx| TextInput::new("C:\\path\\to\\file.zip", cx));
         let brand_image = image_asset(include_bytes!("../assets/brand.png"), 0x4252_414E_4400_0001);
-        let starfield_image = crate::background::starfield_asset();
+        let starfield_image = image_asset(include_bytes!("../assets/starfield.png"), 0x5354_4152_4649_454c);
 
         window.on_window_should_close(cx, |_window, _cx| {
             hide_main_window();
@@ -464,6 +464,7 @@ impl AppView {
             }
         }
 
+        engine::cleanup(&self.backend);
         let next = engine::status(&self.backend);
         let mac_changed = match (&self.status.mac, &next.mac) {
             (Some(a), Some(b)) => {

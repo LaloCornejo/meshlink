@@ -171,11 +171,6 @@ struct PairingView: View {
         .padding(.top, 12)
     }
 
-    private var isConfirming: Bool {
-        if case .confirming = session.phase { return true }
-        return false
-    }
-
     private var statusColor: Color {
         switch session.phase {
         case .waiting: Theme.ion

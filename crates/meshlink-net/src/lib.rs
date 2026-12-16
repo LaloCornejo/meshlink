@@ -4,17 +4,19 @@
 //! The real session layer (pairing, leases, UDP input) lands in M1 and M2,
 //! but it will slot into the same `Peer` and listener types.
 
+pub mod controller;
 pub mod input;
 pub mod media;
+pub mod pair_client;
 pub mod session;
 
 use std::collections::{BTreeMap, HashMap};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
-use meshlink_proto::{ServiceTxt, CONTROL_PORT, SERVICE_TYPE};
+use meshlink_proto::{ServiceTxt, SERVICE_TYPE};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -199,19 +201,6 @@ pub async fn echo_once(url: &str, text: &str) -> Result<String> {
     anyhow::bail!("stream ended before echo")
 }
 
-/// Open a listener on the control port and return its local address.
-pub async fn bind_control(port: u16) -> Result<TcpListener> {
-    TcpListener::bind(("0.0.0.0", port))
-        .await
-        .with_context(|| format!("bind control port {port}"))
-}
-
-/// Default control port.
-#[must_use]
-pub const fn default_control_port() -> u16 {
-    CONTROL_PORT
-}
-
 /// A short, stable-per-process device id. M1 replaces this with a persisted UUID.
 #[must_use]
 pub fn device_id() -> String {
@@ -253,12 +242,6 @@ fn address_score(addr: IpAddr) -> u8 {
 fn is_cgnat(addr: std::net::Ipv4Addr) -> bool {
     let octets = addr.octets();
     octets[0] == 100 && (octets[1] & 0xC0) == 64
-}
-
-/// Convenience for tests and probes.
-#[must_use]
-pub fn socket_addr(addr: IpAddr, port: u16) -> SocketAddr {
-    SocketAddr::new(addr, port)
 }
 
 #[cfg(test)]

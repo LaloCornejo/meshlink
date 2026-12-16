@@ -224,7 +224,6 @@ pub struct AppState {
     pub pairing_generation: std::sync::atomic::AtomicU64,
     pub edge_generation: std::sync::atomic::AtomicU64,
     pub quitting: AtomicBool,
-    pub tray_signature: Mutex<String>,
     pub edge_should_run: AtomicBool,
     pub last_edge_side: Mutex<String>,
     pub last_edge_at_x: Mutex<Option<i32>>,
@@ -251,7 +250,6 @@ impl AppState {
             pairing_generation: std::sync::atomic::AtomicU64::new(0),
             edge_generation: std::sync::atomic::AtomicU64::new(0),
             quitting: AtomicBool::new(false),
-            tray_signature: Mutex::new(String::new()),
             edge_should_run: AtomicBool::new(false),
             last_edge_side: Mutex::new("right".to_owned()),
             last_edge_at_x: Mutex::new(None),
@@ -286,7 +284,6 @@ pub struct MonitorView {
 pub struct PeerView {
     pub device_id: String,
     pub name: String,
-    pub paired_at: u64,
     pub online: bool,
     pub platform: String,
 }
@@ -305,29 +302,18 @@ pub struct MacView {
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub name: String,
-    pub platform: String,
     pub version: String,
     pub device_id: String,
-    pub data_dir: String,
-    pub engine_path: String,
     pub engine_present: bool,
     pub target_running: bool,
     pub edge_running: bool,
     pub edge_side: String,
-    pub edge_override: String,
     pub monitors: Vec<MonitorView>,
     pub peers: Vec<PeerView>,
     pub mac: Option<MacView>,
     pub pairing: PairingView,
     pub last_line: Option<String>,
     pub launch_at_login: bool,
-}
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ActivityView {
-    pub lines: Vec<LogLine>,
-    pub next: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

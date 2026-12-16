@@ -6,7 +6,6 @@
 #![allow(unsafe_code)]
 
 use std::collections::BTreeSet;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -43,13 +42,6 @@ extern "C" {
 #[must_use]
 pub fn accessibility_trusted() -> bool {
     unsafe { AXIsProcessTrusted() }
-}
-
-/// Open the Accessibility pane so the user can add this binary.
-pub fn open_accessibility_settings() {
-    let _ = Command::new("open")
-        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        .spawn();
 }
 
 /// Whether the local Ctrl+Option+H home chord is held.

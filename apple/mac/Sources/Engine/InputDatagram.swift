@@ -49,7 +49,7 @@ struct InputDatagramOpener {
         }
         let next = try advance(packet.sequence)
 
-        let nonceData = Self.nonce(packet.sequence)
+        let nonceData = streamNonce(packet.sequence)
         let nonce = try ChaChaPoly.Nonce(data: nonceData)
         let body = datagram.dropFirst(20)
         let ciphertext = body.dropLast(16)
@@ -78,17 +78,6 @@ struct InputDatagramOpener {
         guard delta < 64 else { throw MLCryptoError.tooOld }
         guard window & (1 << UInt64(delta)) == 0 else { throw MLCryptoError.replay }
         return (maxSequence, window | (1 << UInt64(delta)))
-    }
-
-    private static func nonce(_ sequence: UInt32) -> Data {
-        var bytes = [UInt8](repeating: 0, count: 12)
-        let value = UInt64(sequence).littleEndian
-        withUnsafeBytes(of: value) { raw in
-            for index in 0 ..< 8 {
-                bytes[4 + index] = raw[index]
-            }
-        }
-        return Data(bytes)
     }
 }
 

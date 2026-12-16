@@ -98,7 +98,7 @@ final class TargetSession: @unchecked Sendable {
     var onAuthenticated: ((StoredPeer, Data) -> Void)?
     var onClosed: ((StoredPeer) -> Void)?
     var onLease: ((Bool) -> Void)?
-    var onVideoStart: ((UInt8, UInt8, String, UInt8, Data) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, UInt8, Data) -> Void)?
     var onVideoStop: (() -> Void)?
 
     init(
@@ -366,7 +366,6 @@ final class TargetSession: @unchecked Sendable {
                     onVideoStart?(
                         video.fps,
                         video.quality,
-                        video.codec ?? "mjpeg",
                         video.display ?? 0,
                         mediaKey
                     )
@@ -582,7 +581,7 @@ final class TargetServer {
     var onState: ((TargetState) -> Void)?
     var onSessions: ((Set<String>) -> Void)?
     var onLease: ((Bool) -> Void)?
-    var onVideoStart: ((UInt8, UInt8, String, UInt8, Data) -> Void)?
+    var onVideoStart: ((UInt8, UInt8, UInt8, Data) -> Void)?
     var onVideoStop: (() -> Void)?
     private var inboundLeaseActive = false
 
@@ -702,12 +701,11 @@ final class TargetServer {
                 self?.leaseChanged(active)
             }
         }
-        session.onVideoStart = { [weak self] fps, quality, codec, display, key in
+        session.onVideoStart = { [weak self] fps, quality, display, key in
             Task { @MainActor in
                 self?.startVideo(
                     fps: fps,
                     quality: quality,
-                    codec: codec,
                     display: display,
                     key: key
                 )
@@ -726,14 +724,13 @@ final class TargetServer {
     private func startVideo(
         fps: UInt8,
         quality: UInt8,
-        codec: String,
         display: UInt8,
         key: Data
     ) {
         guard let udp else { return }
         videoSender?.stop()
         let sender = ScreenSender(udp: udp, key: key)
-        sender.start(fps: fps, quality: quality, codec: codec, display: display)
+        sender.start(fps: fps, quality: quality, display: display)
         videoSender = sender
         targetLog.info("screen stream started on display \(display)")
     }

@@ -1,4 +1,5 @@
 import Foundation
+import MeshlinkKit
 
 /// Opens and assembles media fragments off the main thread.
 final class MediaPipeline: @unchecked Sendable {
