@@ -19,7 +19,7 @@ struct KeyboardView: View {
     @ObservedObject var model: RemoteInputModel
     var compact = false
 
-    private let rows: [[KeySpec]] = [
+    private static let rows: [[KeySpec]] = [
         [
             KeySpec("1", 0x1E), KeySpec("2", 0x1F), KeySpec("3", 0x20), KeySpec("4", 0x21),
             KeySpec("5", 0x22), KeySpec("6", 0x23), KeySpec("7", 0x24), KeySpec("8", 0x25),
@@ -78,7 +78,7 @@ struct KeyboardView: View {
                         utility: true
                     )
                 }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                ForEach(Array(Self.rows.enumerated()), id: \.offset) { _, row in
                     KeyRow(row: row, model: model, width: width, height: keyHeight, compact: compact)
                 }
             }
@@ -107,7 +107,7 @@ private struct KeyRow: View {
         let total = row.reduce(0) { $0 + $1.units }
         let unit = max(1, (width - spacing * CGFloat(row.count - 1)) / total)
         HStack(spacing: spacing) {
-            ForEach(row) { key in
+            ForEach(Array(row.enumerated()), id: \.offset) { _, key in
                 KeyButton(
                     key: key,
                     model: model,
