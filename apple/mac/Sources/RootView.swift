@@ -5,82 +5,110 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
+    private let margin: CGFloat = 12
+    private let gap: CGFloat = 10
+    private let titleHeight: CGFloat = 52
+    private let statusHeight: CGFloat = 30
+    private let cardRadius: CGFloat = 20
+    private let sidebarWidth: CGFloat = 238
+    private let inspectorWidth: CGFloat = 264
+
+    private var panelTop: CGFloat { margin + titleHeight + gap }
+    private var panelBottom: CGFloat { margin + statusHeight + gap }
+
     var body: some View {
         let showInspector = !model.rightSidebarCollapsed
 
-        VStack(spacing: 0) {
-            HeaderView()
-            Hairline()
+        GeometryReader { proxy in
+            let panelHeight = max(proxy.size.height - panelTop - panelBottom, 120)
+            let barWidth = max(proxy.size.width - margin * 2, 200)
 
-            HStack(spacing: 0) {
-                    if !model.leftSidebarCollapsed {
-                        SidebarView()
-                            .frame(width: 238)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+            ZStack(alignment: .topLeading) {
+                Theme.ink.ignoresSafeArea()
 
-                        Rectangle()
-                            .fill(Theme.hairline)
-                            .frame(width: 1)
-                            .transition(.opacity)
-                    }
-
-                    Group {
-                        if model.screenOpen {
-                            RemoteScreenCanvas(
-                                image: model.screenFrame,
-                                displays: model.edgeDisplays,
-                                selectedDisplay: model.screenDisplay,
-                                onSelectDisplay: { model.selectScreenDisplay($0) }
-                            ) {
-                                model.closeScreen()
-                            }
-                        } else {
-                            CanvasPane()
+                Group {
+                    if model.screenOpen {
+                        RemoteScreenCanvas(
+                            image: model.screenFrame,
+                            displays: model.edgeDisplays,
+                            selectedDisplay: model.screenDisplay,
+                            onSelectDisplay: { model.selectScreenDisplay($0) }
+                        ) {
+                            model.closeScreen()
                         }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .bottomLeading) {
-                        if model.leftSidebarCollapsed {
-                            floatingPaneButton(
-                                "sidebar.left",
-                                label: "Sidebar",
-                                help: "Show left sidebar"
-                            ) {
-                                model.toggleLeftSidebar()
-                            }
-                            .padding(14)
-                        }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if model.rightSidebarCollapsed {
-                            floatingPaneButton(
-                                "sidebar.right",
-                                label: "Inspector",
-                                help: "Show right sidebar"
-                            ) {
-                                model.toggleRightSidebar()
-                            }
-                            .padding(14)
-                        }
-                    }
-
-                    if showInspector {
-                        Rectangle()
-                            .fill(Theme.hairline)
-                            .frame(width: 1)
-                            .transition(.opacity)
-
-                        InspectorView()
-                            .frame(width: 264)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    } else {
+                        CanvasPane()
                     }
                 }
-            .frame(maxHeight: .infinity)
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .zIndex(0)
+
+                HeaderView()
+                    .frame(width: barWidth, height: titleHeight)
+                    .offset(x: margin, y: margin)
+                    .zIndex(2)
+
+                if !model.leftSidebarCollapsed {
+                    SidebarView()
+                        .frame(width: sidebarWidth, height: panelHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+                                .strokeBorder(Theme.hairline, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.36), radius: 28, x: 0, y: 10)
+                        .offset(x: margin, y: panelTop)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                        .zIndex(1)
+                }
+
+                if showInspector {
+                    InspectorView()
+                        .frame(width: inspectorWidth, height: panelHeight)
+                        .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: cardRadius, style: .continuous)
+                                .strokeBorder(Theme.hairline, lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.36), radius: 28, x: 0, y: 10)
+                        .offset(x: proxy.size.width - margin - inspectorWidth, y: panelTop)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .zIndex(1)
+                }
+
+                StatusBarView()
+                    .frame(width: barWidth, height: statusHeight)
+                    .offset(x: margin, y: proxy.size.height - margin - statusHeight)
+                    .zIndex(2)
+
+                if model.leftSidebarCollapsed {
+                    floatingPaneButton(
+                        "sidebar.left",
+                        label: "Sidebar",
+                        help: "Show left sidebar"
+                    ) {
+                        model.toggleLeftSidebar()
+                    }
+                    .offset(x: margin, y: proxy.size.height - panelBottom - 27)
+                    .zIndex(2)
+                }
+
+                if model.rightSidebarCollapsed {
+                    floatingPaneButton(
+                        "sidebar.right",
+                        label: "Inspector",
+                        help: "Show right sidebar"
+                    ) {
+                        model.toggleRightSidebar()
+                    }
+                    .frame(width: barWidth, alignment: .trailing)
+                    .offset(x: margin, y: proxy.size.height - panelBottom - 27)
+                    .zIndex(2)
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             .animation(.easeInOut(duration: 0.22), value: model.leftSidebarCollapsed)
             .animation(.easeInOut(duration: 0.22), value: model.rightSidebarCollapsed)
-
-            Hairline()
-            StatusBarView()
         }
         .background(Theme.ink)
         .frame(minWidth: 860, minHeight: 600)
@@ -258,16 +286,24 @@ struct HeaderView: View {
                 Capsule().strokeBorder(Theme.hairline, lineWidth: 1)
             )
         }
-        .padding(.leading, 86)
-        .padding(.trailing, 22)
-        .frame(height: 60)
-        .background(Theme.ink)
-        .background(WindowConfigurator())
+        .padding(.leading, 78)
+        .padding(.trailing, 12)
+        .frame(height: 52)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Theme.panel.opacity(0.95))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.32), radius: 18, x: 0, y: 5)
         .overlay(alignment: .leading) {
             WindowDragArea()
-                .frame(width: 190, height: 60)
-                .padding(.leading, 86)
+                .frame(width: 180, height: 52)
+                .padding(.leading, 78)
         }
+        .background(WindowConfigurator())
     }
 
 }
@@ -326,8 +362,16 @@ struct StatusBarView: View {
                 .font(.mono(9))
                 .foregroundStyle(Theme.faint)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .frame(height: 30)
-        .background(Theme.ink)
+        .background(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .fill(Theme.panel.opacity(0.95))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(Theme.hairline, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.25), radius: 14, x: 0, y: 4)
     }
 }
