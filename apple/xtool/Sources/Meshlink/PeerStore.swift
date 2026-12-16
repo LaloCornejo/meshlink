@@ -1,7 +1,7 @@
 import Foundation
 
 /// A device this phone has paired with.
-struct PeerRecord: Codable, Identifiable, Equatable {
+struct PeerRecord: Codable, Identifiable, Equatable, Hashable {
     var id: String { deviceID }
 
     let deviceID: String

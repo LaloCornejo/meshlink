@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct RemoteView: View {
     @StateObject private var model: RemoteInputModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var keyboardVisible = true
     @State private var showText = false
     @State private var text = ""
@@ -63,16 +64,31 @@ struct RemoteView: View {
                 .padding(.horizontal, 8)
                 .padding(.top, 8)
 
-                Text("tap to click · two fingers to scroll · hold to drag")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(MeshTheme.faint)
-                    .padding(.bottom, 10)
+                if model.frame == nil {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        Text("Waiting for screen…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(MeshTheme.muted)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
+                } else {
+                    Text("tap to click · two fingers to scroll · hold to drag")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(MeshTheme.muted)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(MeshTheme.ink.opacity(0.72)))
+                        .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
+                        .padding(.bottom, 10)
+                        .allowsHitTesting(false)
+                }
             }
 
             if keyboardVisible {
-                KeyboardView(model: model)
-                    .frame(height: 268)
+                KeyboardView(model: model, compact: verticalSizeClass == .compact)
+                    .frame(height: verticalSizeClass == .compact ? 216 : 268)
             }
         }
         .background(MeshTheme.ink.ignoresSafeArea())
@@ -123,8 +139,11 @@ struct RemoteView: View {
                     headerBar
                         .glassEffectID("remoteHeader", in: headerNamespace)
                 } else {
-                    menuCircle
-                        .glassEffectID("remoteHeader", in: headerNamespace)
+                    HStack(spacing: 10) {
+                        backButton
+                        menuCircle
+                    }
+                    .glassEffectID("remoteHeader", in: headerNamespace)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,12 +158,12 @@ struct RemoteView: View {
                         Text("Reconnect")
                             .fontWeight(.semibold)
                     }
-                    .font(.caption)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(MeshTheme.text)
+                    .frame(minHeight: 44)
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.tint(MeshTheme.coral.opacity(0.35)), in: .capsule)
+                .buttonStyle(.glass)
+                .tint(MeshTheme.coral)
             } else if let notice = model.notice {
                 Text(notice)
                     .font(.system(size: 12, weight: .medium))
@@ -156,6 +175,22 @@ struct RemoteView: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
+    }
+
+    private var backButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(HeaderIconStyle())
+        .glassEffect(.regular.tint(MeshTheme.panel.opacity(0.86)), in: Circle())
+        .overlay(Circle().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+        .accessibilityLabel("Back")
     }
 
     /// Collapsed state. The glass morphs into the header bar; the icon never
@@ -222,7 +257,7 @@ struct RemoteView: View {
                             .foregroundStyle(MeshTheme.muted)
                     }
                 }
-                .frame(maxWidth: 116, alignment: .leading)
+                .frame(maxWidth: 84, alignment: .leading)
 
                 Spacer(minLength: 2)
 
@@ -241,7 +276,7 @@ struct RemoteView: View {
                 }
                 moreMenu
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             .opacity(headerContentVisible ? 1 : 0)
             .offset(x: headerContentVisible ? 0 : -8)
         }
@@ -277,7 +312,7 @@ struct RemoteView: View {
             Image(systemName: "ellipsis")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(MeshTheme.text)
-                .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .menuIndicator(.hidden)
@@ -329,7 +364,7 @@ struct RemoteView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .medium))
-                .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .buttonStyle(HeaderIconStyle())

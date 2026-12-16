@@ -4,41 +4,48 @@ import SwiftUI
 /// Camera preview that reports the first QR code it sees.
 struct ScannerView: UIViewControllerRepresentable {
     let onCode: (String) -> Void
+    var onUnavailable: (String?) -> Void = { _ in }
 
     func makeUIViewController(context: Context) -> ScannerViewController {
         let controller = ScannerViewController()
         controller.onCode = onCode
+        controller.onUnavailable = onUnavailable
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: ScannerViewController, context: Context) {}
+    func updateUIViewController(_ controller: ScannerViewController, context: Context) {
+        controller.onCode = onCode
+        controller.onUnavailable = onUnavailable
+    }
 }
 
 final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
+    var onUnavailable: ((String?) -> Void)?
 
     private let session = AVCaptureSession()
     private var preview: AVCaptureVideoPreviewLayer?
     private var handled = false
+    private var configured = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        configure()
     }
 
-    private func configure() {
+    private func configure() -> Bool {
+        if configured { return true }
         guard
             let device = AVCaptureDevice.default(for: .video),
             let input = try? AVCaptureDeviceInput(device: device),
             session.canAddInput(input)
         else {
-            return
+            return false
         }
         session.addInput(input)
 
         let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else { return }
+        guard session.canAddOutput(output) else { return false }
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)
         output.metadataObjectTypes = [.qr]
@@ -48,6 +55,17 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         preview.frame = view.bounds
         view.layer.addSublayer(preview)
         self.preview = preview
+        configured = true
+        return true
+    }
+
+    private func prepareAndStart() {
+        guard configure() else {
+            onUnavailable?("No camera is available on this device. Paste a pairing link instead.")
+            return
+        }
+        onUnavailable?(nil)
+        start()
     }
 
     override func viewDidLayoutSubviews() {
@@ -60,16 +78,20 @@ final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObje
         handled = false
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            start()
+            prepareAndStart()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-                guard granted else { return }
                 DispatchQueue.main.async {
-                    self?.start()
+                    guard let self else { return }
+                    if granted {
+                        self.prepareAndStart()
+                    } else {
+                        self.onUnavailable?("Camera access is required to scan the pairing code. Enable it in Settings or paste a pairing link.")
+                    }
                 }
             }
         default:
-            break
+            onUnavailable?("Camera access is off. Enable it in Settings or paste a pairing link.")
         }
     }
 

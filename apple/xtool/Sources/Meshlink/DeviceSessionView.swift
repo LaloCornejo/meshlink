@@ -18,7 +18,7 @@ struct DeviceSessionView: View {
                     infoCard
                     sessionLogCard
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
@@ -58,6 +58,7 @@ struct DeviceSessionView: View {
                     .blur(radius: 38)
 
                 Image(systemName: DeviceGlyph.symbol(for: peer.name))
+                    .accessibilityHidden(true)
                     .font(.system(size: 38, weight: .light))
                     .foregroundStyle(MeshTheme.ion)
                     .frame(width: 96, height: 96)
@@ -80,7 +81,7 @@ struct DeviceSessionView: View {
             if case .failed(let message) = session.state {
                 Text(message)
                     .font(.footnote)
-                    .foregroundStyle(MeshTheme.amber)
+                    .foregroundStyle(MeshTheme.coral)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
             }
@@ -162,7 +163,7 @@ struct DeviceSessionView: View {
             if session.log.isEmpty {
                 Text("No events yet.")
                     .font(.meshMono(10.5))
-                    .foregroundStyle(MeshTheme.faint)
+                    .foregroundStyle(MeshTheme.muted)
             } else {
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(session.log.suffix(6)) { entry in
@@ -220,11 +221,11 @@ struct DeviceSessionView: View {
                 "Sealed end to end · X25519 · ChaCha20-Poly1305",
                 systemImage: "lock.shield"
             )
-            .font(.system(size: 9))
-            .foregroundStyle(MeshTheme.faint)
+            .font(.system(size: 10))
+            .foregroundStyle(MeshTheme.muted)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 4)
         .background(

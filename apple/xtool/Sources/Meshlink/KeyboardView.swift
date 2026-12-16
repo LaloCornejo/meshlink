@@ -17,6 +17,7 @@ struct KeySpec: Identifiable {
 
 struct KeyboardView: View {
     @ObservedObject var model: RemoteInputModel
+    var compact = false
 
     private static let rows: [[KeySpec]] = [
         [
@@ -51,12 +52,12 @@ struct KeyboardView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: compact ? 4 : 6) {
             ForEach(Array(Self.rows.enumerated()), id: \.offset) { _, row in
-                KeyRow(row: row, model: model)
+                KeyRow(row: row, model: model, compact: compact)
             }
         }
-        .padding(8)
+        .padding(compact ? 6 : 8)
         .background(MeshTheme.ink)
         .overlay(alignment: .top) {
             Rectangle()
@@ -69,6 +70,7 @@ struct KeyboardView: View {
 private struct KeyRow: View {
     let row: [KeySpec]
     @ObservedObject var model: RemoteInputModel
+    var compact = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -87,12 +89,12 @@ private struct KeyRow: View {
                         Text(key.label)
                             .font(
                                 .system(
-                                    size: key.label.count > 1 ? 13 : 17,
+                                    size: key.label.count > 1 ? (compact ? 11.5 : 13) : (compact ? 15 : 17),
                                     weight: .medium,
                                     design: key.label.count > 1 ? .default : .monospaced
                                 )
                             )
-                            .frame(width: unit * key.units, height: 44)
+                            .frame(width: unit * key.units, height: compact ? 36 : 44)
                             .background(background(for: key))
                             .foregroundStyle(
                                 key.modifier && model.armed.contains(key.usage)
@@ -106,10 +108,31 @@ private struct KeyRow: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(accessibilityLabel(for: key.label))
+                    .accessibilityAddTraits(
+                        key.modifier && model.armed.contains(key.usage) ? .isSelected : []
+                    )
                 }
             }
         }
-        .frame(height: 44)
+        .frame(height: compact ? 36 : 44)
+    }
+
+    private func accessibilityLabel(for label: String) -> String {
+        switch label {
+        case "⌫": return "Delete"
+        case "↩": return "Return"
+        case "⇧": return "Shift"
+        case "⌃": return "Control"
+        case "⌥": return "Option"
+        case "⌘": return "Command"
+        case "←": return "Left arrow"
+        case "↑": return "Up arrow"
+        case "↓": return "Down arrow"
+        case "→": return "Right arrow"
+        case "space": return "Space"
+        default: return label
+        }
     }
 
     private func background(for key: KeySpec) -> Color {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import MeshlinkKit
 
 struct PairingView: View {
@@ -7,6 +8,7 @@ struct PairingView: View {
     @State private var pasted = ""
     @State private var showPaste = false
     @State private var startedFromLink = false
+    @State private var cameraUnavailable: String?
 
     private let initialLink: String?
     private let onPaired: (PeerRecord) -> Void
@@ -21,6 +23,11 @@ struct PairingView: View {
         self.onPaired = onPaired
     }
 
+    private var isConnecting: Bool {
+        if case .connecting = controller.phase { return true }
+        return false
+    }
+
     var body: some View {
         ZStack {
             MeshStarfield()
@@ -28,14 +35,15 @@ struct PairingView: View {
             case .scanning, .connecting:
                 scanner
             case .confirming(let sas):
-                confirmation(sas)
+                scrollPanel { confirmation(sas) }
             case .paired(let peer):
-                success(peer)
+                scrollPanel { success(peer) }
             case .failed(let message):
-                failure(message)
+                scrollPanel { failure(message) }
             }
         }
         .preferredColorScheme(.dark)
+        .interactiveDismissDisabled(isConnecting)
         .sheet(isPresented: $showPaste) {
             pasteSheet
                 .presentationBackground(MeshTheme.ink)
@@ -45,13 +53,37 @@ struct PairingView: View {
             startedFromLink = true
             controller.begin(initialLink)
         }
+        .onDisappear {
+            if case .paired = controller.phase { return }
+            controller.cancel()
+        }
+    }
+
+    private func scrollPanel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let panel = content()
+        return GeometryReader { proxy in
+            ScrollView {
+                panel
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: proxy.size.height, alignment: .center)
+            }
+            .scrollIndicators(.hidden)
+        }
     }
 
     private var scanner: some View {
         ZStack {
-            ScannerView { code in
-                controller.begin(code)
-            }
+            ScannerView(
+                onCode: { code in
+                    controller.begin(code)
+                },
+                onUnavailable: { message in
+                    cameraUnavailable = message
+                }
+            )
             .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -62,79 +94,116 @@ struct PairingView: View {
                         dismiss()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.glass)
+                    .accessibilityLabel("Close")
+                }
+
+                if let cameraUnavailable {
+                    Spacer()
+                    cameraErrorPanel(cameraUnavailable)
+                    Spacer()
+                } else {
+                    Spacer()
+
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(MeshTheme.ion.opacity(0.85), lineWidth: 2)
+                        .frame(width: 230, height: 230)
+                        .shadow(color: MeshTheme.ion.opacity(0.25), radius: 18)
+
+                    Spacer()
+
+                    VStack(spacing: 7) {
+                        Text(controller.phase == .connecting ? "Connecting…" : "Scan the code")
+                            .font(.meshDisplay(21))
                             .foregroundStyle(MeshTheme.text)
-                            .frame(width: 38, height: 38)
-                            .meshCapsule()
+                        Text("Open meshlink on your Mac or PC and point this camera at the QR code.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(MeshTheme.muted)
+                            .multilineTextAlignment(.center)
                     }
-                    .buttonStyle(.plain)
-                }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity)
+                    .meshPanel(radius: 20)
 
-                Spacer()
-
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(MeshTheme.ion.opacity(0.85), lineWidth: 2)
-                    .frame(width: 230, height: 230)
-                    .shadow(color: MeshTheme.ion.opacity(0.25), radius: 18)
-
-                Spacer()
-
-                VStack(spacing: 7) {
-                    Text(controller.phase == .connecting ? "Connecting…" : "Scan the code")
-                        .font(.meshDisplay(21))
-                        .foregroundStyle(MeshTheme.text)
-                    Text("Open meshlink on your Mac or PC and point this camera at the QR code.")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(MeshTheme.muted)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity)
-                .meshPanel(radius: 20)
-
-                Button {
-                    showPaste = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Paste a pairing link")
-                            .font(.system(size: 12.5, weight: .medium))
+                    Button {
+                        showPaste = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.on.clipboard")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("Paste a pairing link")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .foregroundStyle(MeshTheme.ion)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                     }
-                    .foregroundStyle(MeshTheme.ion)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .meshCapsule()
+                    .buttonStyle(.glass)
+                    .padding(.top, 10)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 12)
             }
             .padding(20)
         }
     }
 
+    private func cameraErrorPanel(_ message: String) -> some View {
+        VStack(spacing: 13) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(MeshTheme.amber)
+            Text("Camera unavailable")
+                .font(.meshDisplay(22))
+                .foregroundStyle(MeshTheme.text)
+            Text(message)
+                .font(.system(size: 12.5))
+                .foregroundStyle(MeshTheme.muted)
+                .multilineTextAlignment(.center)
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Text("Open Settings")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Color.meshTint)
+            .controlSize(.large)
+            Button {
+                showPaste = true
+            } label: {
+                Label("Paste a pairing link", systemImage: "doc.on.clipboard")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+        }
+        .padding(22)
+        .frame(maxWidth: 420)
+        .meshPanel(radius: 24)
+    }
+
     private func confirmation(_ sas: String) -> some View {
-        VStack(spacing: 18) {
-            MeshMicro("Pairing code")
+        VStack(spacing: 16) {
             Text("Compare the code")
                 .font(.meshDisplay(24))
                 .foregroundStyle(MeshTheme.text)
-            Text(sas)
-                .font(.system(size: 54, weight: .semibold, design: .monospaced))
-                .tracking(9)
-                .foregroundStyle(MeshTheme.ion)
-                .padding(.vertical, 8)
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(MeshTheme.ink.opacity(0.72))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
-                )
+            HStack(spacing: 9) {
+                ForEach(Array(sas.enumerated()), id: \.offset) { _, digit in
+                    Text(String(digit))
+                }
+            }
+            .font(.system(size: 52, weight: .semibold, design: .monospaced))
+            .foregroundStyle(MeshTheme.ion)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .meshPlate(radius: 18)
             Text("The target shows the same six digits. Continue only if they match.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(MeshTheme.muted)
@@ -142,7 +211,7 @@ struct PairingView: View {
             if !controller.targetName.isEmpty {
                 Text(controller.targetName)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(MeshTheme.faint)
+                    .foregroundStyle(MeshTheme.muted)
             }
 
             VStack(spacing: 10) {
@@ -168,27 +237,27 @@ struct PairingView: View {
                 .buttonStyle(.glass)
                 .controlSize(.large)
             }
-            .padding(.top, 6)
+            .padding(.top, 4)
         }
         .padding(22)
+        .frame(maxWidth: .infinity)
         .meshPanel(radius: 24)
-        .padding(.horizontal, 18)
     }
 
     private func success(_ peer: PeerRecord) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 13) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 54))
                 .foregroundStyle(MeshTheme.ion)
+                .accessibilityHidden(true)
             Text("Paired")
                 .font(.meshDisplay(25))
                 .foregroundStyle(MeshTheme.text)
-            MeshMicro("Device")
             Text(peer.name)
                 .font(.meshDisplay(19))
                 .foregroundStyle(MeshTheme.text)
             Text(peer.deviceID)
-                .font(.meshMono(10))
+                .font(.meshMono(10.5))
                 .foregroundStyle(MeshTheme.muted)
             Button {
                 onPaired(peer)
@@ -201,18 +270,19 @@ struct PairingView: View {
             .buttonStyle(.glassProminent)
             .tint(Color.meshTint)
             .controlSize(.large)
-            .padding(.top, 8)
+            .padding(.top, 6)
         }
         .padding(24)
+        .frame(maxWidth: .infinity)
         .meshPanel(radius: 24)
-        .padding(.horizontal, 20)
     }
 
     private func failure(_ message: String) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 13) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(MeshTheme.coral)
+                .accessibilityHidden(true)
             Text("Pairing failed")
                 .font(.meshDisplay(24))
                 .foregroundStyle(MeshTheme.text)
@@ -220,29 +290,33 @@ struct PairingView: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(MeshTheme.muted)
                 .multilineTextAlignment(.center)
-            Button {
-                controller.retry()
-            } label: {
-                Text("Try again")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 10) {
+                Button {
+                    controller.retry()
+                } label: {
+                    Text("Try again")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(Color.meshTint)
+                .controlSize(.large)
+                Button {
+                    controller.cancel()
+                    dismiss()
+                } label: {
+                    Text("Close")
+                        .font(.system(size: 14, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
             }
-            .buttonStyle(.glassProminent)
-            .tint(Color.meshTint)
-            .controlSize(.large)
             .padding(.top, 4)
-            Button {
-                dismiss()
-            } label: {
-                Text("Close")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(MeshTheme.muted)
-            }
-            .buttonStyle(.plain)
         }
         .padding(24)
+        .frame(maxWidth: .infinity)
         .meshPanel(radius: 24)
-        .padding(.horizontal, 20)
     }
 
     private var pasteSheet: some View {
@@ -256,21 +330,13 @@ struct PairingView: View {
                         .autocorrectionDisabled()
                         .font(.meshMono(12))
                         .foregroundStyle(MeshTheme.text)
-                        .padding(14)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(MeshTheme.panel.opacity(0.85))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
-                        )
+                        .meshField()
                     Text("Use this when the camera is unavailable, for example in the simulator.")
                         .font(.system(size: 12))
-                        .foregroundStyle(MeshTheme.faint)
+                        .foregroundStyle(MeshTheme.muted)
                     Spacer()
                 }
-                .padding(18)
+                .padding(16)
             }
             .navigationTitle("Paste link")
             .navigationBarTitleDisplayMode(.inline)

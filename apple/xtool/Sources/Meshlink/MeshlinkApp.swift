@@ -17,6 +17,7 @@ struct RootView: View {
     @State private var setupError: String?
     @State private var pairing = false
     @State private var incomingLink: String?
+    @State private var selectedPeer: PeerRecord?
 
     var body: some View {
         NavigationStack {
@@ -24,7 +25,7 @@ struct RootView: View {
                 MeshStarfield()
                 VStack(spacing: 0) {
                     topBar
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 16)
                         .padding(.top, 6)
                     if peers.isEmpty {
                         Spacer()
@@ -37,7 +38,15 @@ struct RootView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $pairing) {
+            .navigationDestination(item: $selectedPeer) { peer in
+                if let identity {
+                    DeviceSessionView(peer: peer, identity: identity)
+                }
+            }
+            .sheet(isPresented: $pairing, onDismiss: {
+                incomingLink = nil
+                peers = PeerStore.load()
+            }) {
                 if let identity {
                     PairingView(identity: identity, initialLink: incomingLink) { _ in
                         peers = PeerStore.load()
@@ -52,6 +61,7 @@ struct RootView: View {
                 pairing = true
             }
         }
+        .tint(Color.meshTint)
         .task {
             loadIdentity()
         }
@@ -60,17 +70,18 @@ struct RootView: View {
     private var topBar: some View {
         HStack(spacing: 11) {
             Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(MeshTheme.ion)
-                .frame(width: 24, height: 24)
+                .frame(width: 30, height: 30)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(MeshTheme.panel)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
                 )
+                .accessibilityHidden(true)
             Text("meshlink")
                 .font(.meshDisplay(19))
                 .tracking(-0.3)
@@ -81,18 +92,17 @@ struct RootView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(MeshTheme.ion)
                     Text("Pair")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(MeshTheme.text)
                 }
-                .foregroundStyle(MeshTheme.muted)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(Capsule().fill(MeshTheme.panel.opacity(0.72)))
-                .overlay(Capsule().strokeBorder(MeshTheme.hairline, lineWidth: 0.8))
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
             .disabled(identity == nil)
         }
         .padding(.horizontal, 16)
@@ -139,22 +149,14 @@ struct RootView: View {
         List {
             Section {
                 ForEach(peers) { peer in
-                    if let identity {
-                        NavigationLink {
-                            DeviceSessionView(peer: peer, identity: identity)
+                    if identity != nil {
+                        Button {
+                            selectedPeer = peer
                         } label: {
                             row(peer)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 11)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                        .fill(MeshTheme.panel.opacity(0.82))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                        .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
-                                )
-                                .shadow(color: .black.opacity(0.28), radius: 14, x: 0, y: 6)
+                                .meshPanel(radius: 18)
                         }
                         .buttonStyle(.plain)
                         .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
@@ -173,13 +175,13 @@ struct RootView: View {
                 }
             } header: {
                 MeshMicro("Paired")
-                    .padding(.top, 16)
+                    .padding(.top, 14)
                     .padding(.bottom, 2)
             }
         }
         .listStyle(.plain)
+        .listSectionSpacing(8)
         .scrollContentBackground(.hidden)
-        .padding(.top, 4)
     }
 
     private func row(_ peer: PeerRecord) -> some View {
@@ -202,6 +204,7 @@ struct RootView: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(MeshTheme.hairline, lineWidth: 0.8)
                 )
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(peer.name)
@@ -209,18 +212,19 @@ struct RootView: View {
                     .foregroundStyle(MeshTheme.text)
                     .lineLimit(1)
                 Text(peer.deviceID)
-                    .font(.meshMono(10))
-                    .foregroundStyle(MeshTheme.faint)
+                    .font(.meshMono(10.5))
+                    .foregroundStyle(MeshTheme.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(peer.pairedAt.formatted(date: .abbreviated, time: .omitted))
-                    .font(.system(size: 10))
-                    .foregroundStyle(MeshTheme.muted)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(MeshTheme.faint)
             }
             Spacer(minLength: 4)
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(MeshTheme.faint)
+                .accessibilityHidden(true)
         }
     }
 

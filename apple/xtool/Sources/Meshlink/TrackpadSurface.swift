@@ -45,6 +45,10 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         super.init(frame: frame)
         isMultipleTouchEnabled = true
         backgroundColor = .clear
+        isAccessibilityElement = true
+        accessibilityLabel = "Remote trackpad"
+        accessibilityHint = "Drag to move the pointer, tap to click, two fingers to scroll."
+        accessibilityTraits = .allowsDirectInteraction
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         pan.minimumNumberOfTouches = 1
@@ -135,9 +139,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         _ gestureRecognizer: UIGestureRecognizer,
         shouldReceive touch: UITouch
     ) -> Bool {
-        // The floating glass header sits over the trackpad. Without this, the
-        // UIKit recognizers swallow its taps.
-        touch.location(in: self).y > 64
+        true
     }
 
     func gestureRecognizer(
